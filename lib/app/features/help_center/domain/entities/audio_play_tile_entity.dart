@@ -1,6 +1,11 @@
 import 'audio_entity.dart';
 
-enum TileUploadStatus { uploading, waitingNetwork, actionRequired, waitingRetry }
+enum TileUploadStatus {
+  uploading,
+  waitingNetwork,
+  actionRequired,
+  waitingRetry
+}
 
 class AudioPlayTileEntity {
   AudioPlayTileEntity({

@@ -46,9 +46,10 @@ class _RecoveryHistoryPageState extends State<RecoveryHistoryPage> {
                   const Text('Nenhum aviso de recuperação para esta conta.'),
                 for (final warning in warnings)
                   ListTile(
-                    title: Text(warning['reason'] == 'encrypted_audio_inaccessible'
-                        ? 'Áudio criptografado inacessível'
-                        : 'Áudio preservado para verificação'),
+                    title: Text(
+                        warning['reason'] == 'encrypted_audio_inaccessible'
+                            ? 'Áudio criptografado inacessível'
+                            : 'Áudio preservado para verificação'),
                     subtitle: Text(
                       'Observado em: ${warning['observedAt']}\n'
                       '${warning['reason'] == 'encrypted_audio_inaccessible' ? 'Não foi possível abrir o áudio criptografado nesta verificação. '

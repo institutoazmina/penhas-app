@@ -5,7 +5,8 @@ import 'package:penhas_native_audio/penhas_native_audio.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('penhas/evidence');
-  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
@@ -14,7 +15,14 @@ void main() {
       throw PlatformException(code: 'microphone_unavailable');
     });
     await expectLater(
-      PenhasNativeAudio().start(session: 'test', chunkSeconds: 30, maxSeconds: 900),
+      PenhasNativeAudio().start(
+        session: 'test',
+        owner: 'test-owner',
+        endpoint: 'https://api.example.test/me/audios',
+        token: 'test-session-token',
+        chunkSeconds: 30,
+        maxSeconds: 900,
+      ),
       throwsA(isA<PlatformException>()),
     );
   });

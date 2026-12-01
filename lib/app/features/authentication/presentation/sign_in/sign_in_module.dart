@@ -261,15 +261,18 @@ class SignInModule extends Module {
           (i) => LocationServices(),
         ),
         Bind.factory<IAudioRecordServices>(
-          (i) => nativeAudioEnabled ? NativeAudioRecordServices(
-            configuration: i.get<IApiServerConfigure>(),
-            durations: () async {
-              final value = await i.get<SecurityModeActionFeature>().audioDuration;
-              return (value.audioEachDuration, value.audioFullDuration);
-            },
-          ) : AudioRecordServices(
-            audioSyncManager: i.get<IAudioSyncManager>(),
-          ),
+          (i) => nativeAudioEnabled
+              ? NativeAudioRecordServices(
+                  configuration: i.get<IApiServerConfigure>(),
+                  durations: () async {
+                    final value =
+                        await i.get<SecurityModeActionFeature>().audioDuration;
+                    return (value.audioEachDuration, value.audioFullDuration);
+                  },
+                )
+              : AudioRecordServices(
+                  audioSyncManager: i.get<IAudioSyncManager>(),
+                ),
         )
       ];
 }
