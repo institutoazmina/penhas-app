@@ -1,0 +1,6 @@
+appId: dev.penhas.alphacode.com.br
+name: Logout iOS from recordings after recovery acceptance
+---
+- tapOn:
+    point: "7%,10%"
+- runFlow: ios-native-logout.yaml

@@ -1,0 +1,11 @@
+appId: dev.penhas.alphacode.com.br
+name: Start iOS native recording from recordings list
+---
+- tapOn:
+    point: "7%,10%"
+- tapOn:
+    id: audio-start
+- extendedWaitUntil:
+    visible:
+      id: audio-pause
+    timeout: 20000

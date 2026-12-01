@@ -1,0 +1,64 @@
+appId: ${APP_ID}
+name: Native recording survives background and stops
+---
+# Start on the authenticated Help Center, with microphone permission granted.
+- assertVisible:
+    id: "audio-start"
+- tapOn:
+    id: "audio-start"
+- extendedWaitUntil:
+    visible:
+      id: "audio-state-recording"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      text: "00:(0[5-9]|[1-5][0-9]):[0-9]{2}"
+    timeout: 15000
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible:
+    id: "audio-state-recording"
+- assertVisible:
+    id: "audio-duration"
+- tapOn:
+    id: "audio-pause"
+- extendedWaitUntil:
+    visible:
+      id: "audio-state-paused"
+    timeout: 10000
+- copyTextFrom:
+    id: "audio-duration"
+- evalScript: ${output.pausedDuration = maestro.copiedText}
+- pressKey: Home
+- launchApp:
+    stopApp: false
+- assertVisible:
+    id: "audio-state-paused"
+- copyTextFrom:
+    id: "audio-duration"
+- assertTrue: ${maestro.copiedText == output.pausedDuration}
+- tapOn:
+    id: "audio-resume"
+- extendedWaitUntil:
+    visible:
+      id: "audio-state-recording"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "audio-gap-1"
+    direction: DOWN
+- assertVisible: "Lacuna 1 — limites estimados"
+- assertVisible: "Fim declarado: .*"
+- scrollUntilVisible:
+    element:
+      id: "audio-stop"
+    direction: UP
+- tapOn:
+    id: "audio-stop"
+- extendedWaitUntil:
+    visible:
+      id: "audio-start"
+    timeout: 15000
+- assertNotVisible:
+    id: "audio-state-recording"

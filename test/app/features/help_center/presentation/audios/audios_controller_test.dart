@@ -86,6 +86,31 @@ void main() {
     });
 
     group('loadPage', () {
+      test('audit-only sessions are labeled and cannot be played', () async {
+        when(() => audioSyncManager.pendingUploads()).thenAnswer((_) async => [
+          {'taskId': 'signed:session', 'kind': 'audit', 'status': 'nativePending'},
+          {'taskId': 'signed:blocked', 'kind': 'audit', 'status': 'action_required'},
+        ]);
+        await sut.loadPage();
+        await Future<void>.delayed(Duration.zero);
+        final tiles = loadedTiles(sut.currentState);
+        expect(tiles[0].description, contains('Registros de auditoria'));
+        expect(tiles[1].description, contains('Registros de auditoria'));
+        expect(tiles[1].uploadStatus, TileUploadStatus.actionRequired);
+        expect(tiles.take(2).every((tile) => !tile.audio.canPlay), isTrue);
+      });
+      test('projects native retry and action-required queues distinctly', () async {
+        when(() => audioSyncManager.pendingUploads()).thenAnswer((_) async => [
+          {'taskId': 'blocked', 'status': 'action_required', 'reason': 'credentials'},
+          {'taskId': 'retry', 'status': 'waiting_retry'},
+        ]);
+        await sut.loadPage();
+        await Future<void>.delayed(Duration.zero);
+        final tiles = loadedTiles(sut.currentState);
+        expect(tiles[0].description, contains('Entre novamente'));
+        expect(tiles[0].uploadStatus, TileUploadStatus.actionRequired);
+        expect(tiles[1].description, contains('Nova tentativa'));
+      });
       test('emits server audios when there are no pending uploads', () async {
         // act
         await sut.loadPage();

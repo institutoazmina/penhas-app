@@ -18,6 +18,11 @@ import '../../domain/states/audios_state.dart';
 import '../pages/audio/audio_play_widget.dart';
 import '../pages/guardian_error_page.dart';
 import 'audios_controller.dart';
+import 'recovery_history_page.dart';
+import 'evidence_export_page.dart';
+import '../../data/services/evidence_export_service.dart';
+import '../../../../core/managers/native_audio_record_services.dart';
+import '../../../../core/network/api_server_configure.dart';
 
 class AudiosPage extends StatefulWidget {
   const AudiosPage(
@@ -80,6 +85,20 @@ class _AudiosPageState extends State<AudiosPage> with SnackBarHandler {
       appBar: AppBar(
         elevation: 0.0,
         title: const Text('Minhas gravações'),
+        actions: [
+          if (nativeAudioEnabled)
+            IconButton(
+              tooltip: 'Avisos de recuperação',
+              icon: const Icon(Icons.history),
+              onPressed: () =>
+                  Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => RecoveryHistoryPage(
+                  load: () =>
+                      nativeRecoveryHistory(Modular.get<IApiServerConfigure>()),
+                ),
+              )),
+            ),
+        ],
         backgroundColor: DesignSystemColors.ligthPurple,
         foregroundColor: DesignSystemColors.white,
       ),
@@ -251,7 +270,7 @@ class _AudiosPageState extends State<AudiosPage> with SnackBarHandler {
               topRight: Radius.circular(20),
             ),
           ),
-          height: 200,
+          height: nativeAudioEnabled ? 270 : 200,
           child: Column(
             children: <Widget>[
               _buildDivider(),
@@ -262,6 +281,21 @@ class _AudiosPageState extends State<AudiosPage> with SnackBarHandler {
                   style: TextStyle(fontSize: 16.0),
                 ),
               ),
+              if (nativeAudioEnabled && audio.id != null)
+                ListTile(
+                  leading: const Icon(Icons.ios_share),
+                  title: const Text('Exportar evidências'),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(this.context).push(MaterialPageRoute<void>(
+                      builder: (_) => EvidenceExportPage(
+                        export: (origin) => EvidenceExportService(
+                          configuration: Modular.get<IApiServerConfigure>(),
+                        ).export(audio.id!, origin),
+                      ),
+                    ));
+                  },
+                ),
               ListTile(
                 leading: SvgPicture.asset(
                   'assets/images/svg/tweet_action/tweet_action_delete.svg',

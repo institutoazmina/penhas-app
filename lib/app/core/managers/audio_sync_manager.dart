@@ -12,6 +12,8 @@ import '../../features/help_center/domain/entities/audio_entity.dart';
 import '../../shared/logger/log.dart';
 import '../error/failures.dart';
 import '../network/api_server_configure.dart';
+import 'native_audio_record_services.dart';
+import 'package:penhas_native_audio/penhas_native_audio.dart';
 
 abstract class IAudioSyncManager {
   Future<String> audioFile({
@@ -53,6 +55,16 @@ class AudioSyncManager implements IAudioSyncManager {
   Future _init() async {
     _updatesSubscription = FileDownloader().updates.listen(_handleUpdate);
     await _migrateOrphanFiles();
+    if (nativeAudioEnabled) {
+      try {
+        final state = await PenhasNativeAudio().getState();
+        if (state['state'] != 'recording' && state['state'] != 'starting') {
+          await configureNativeAudio(_serverConfiguration);
+        }
+      } catch (e, stack) {
+        logError(e, stack);
+      }
+    }
   }
 
   void _handleUpdate(TaskUpdate update) {
@@ -155,25 +167,48 @@ class AudioSyncManager implements IAudioSyncManager {
       return true;
     } catch (e, stack) {
       logError(e, stack);
-      return true;
+      return false;
     }
   }
 
   @override
   Future<List<Map<String, String>>> pendingUploads() async {
+    final nativePending = <Map<String, String>>[];
+    if (nativeAudioEnabled) {
+      final records = await PenhasNativeAudio().recordings();
+      nativePending.addAll(records
+          .where((r) =>
+              r['status'] != 'uploaded' ||
+              ['action_required', 'waiting_retry'].contains(r['syncStatus']))
+          .map((r) => {
+                'taskId': r['id'] as String,
+                'status': ['action_required', 'waiting_retry']
+                        .contains(r['syncStatus'])
+                    ? r['syncStatus'] as String
+                    : r['status'] == 'interrupted'
+                        ? 'interrupted'
+                        : 'nativePending',
+                'reason': r['syncReason'] as String? ?? '',
+                'kind': r['kind'] as String? ?? 'audio',
+                'progress': '0',
+              }));
+    }
     try {
       final records = await FileDownloader().database.allRecords();
-      return records
-          .where((r) =>
-              r.status == TaskStatus.enqueued || r.status == TaskStatus.running)
-          .map((r) => {
-                'taskId': r.taskId,
-                'status': r.status.name,
-                'progress': (r.progress * 100).toStringAsFixed(0),
-              })
-          .toList();
+      return [
+        ...nativePending,
+        ...records
+            .where((r) =>
+                r.status == TaskStatus.enqueued ||
+                r.status == TaskStatus.running)
+            .map((r) => {
+                  'taskId': r.taskId,
+                  'status': r.status.name,
+                  'progress': (r.progress * 100).toStringAsFixed(0),
+                })
+      ];
     } catch (_) {
-      return [];
+      return nativePending;
     }
   }
 

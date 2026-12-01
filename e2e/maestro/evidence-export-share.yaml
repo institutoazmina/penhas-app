@@ -1,0 +1,16 @@
+appId: ${APP_ID}
+name: Evidence export opens native destination chooser
+---
+# Start on Minhas gravações with a synchronized signed session and download grant.
+# SHARE_SHEET_TEXT identifies a native chooser control on the target OS/locale.
+- tapOn:
+    text: "Mais opções"
+    index: 0
+- tapOn: "Exportar evidências"
+- assertVisible: "Baixar e salvar ou compartilhar"
+- tapOn: "Baixar e salvar ou compartilhar"
+- extendedWaitUntil:
+    visible: ${SHARE_SHEET_TEXT}
+    timeout: 90000
+# Saving at a real destination, reopening the ZIP and cancellation are device
+# acceptance steps. Appearance of the chooser does not prove persistence/integrity.

@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_modular/flutter_modular.dart';
+import '../../../core/managers/native_audio_record_services.dart';
+import '../../../core/network/api_server_configure.dart';
 
 import '../../../core/managers/audio_record_services.dart';
 import '../../../core/managers/audio_sync_manager.dart';
@@ -45,7 +47,13 @@ class ZodiacModule extends WidgetModule {
           (i) => LocationServices(),
         ),
         Bind.factory<IAudioRecordServices>(
-          (i) => AudioRecordServices(
+          (i) => nativeAudioEnabled ? NativeAudioRecordServices(
+            configuration: i.get<IApiServerConfigure>(),
+            durations: () async {
+              final value = await i.get<SecurityModeActionFeature>().audioDuration;
+              return (value.audioEachDuration, value.audioFullDuration);
+            },
+          ) : AudioRecordServices(
             audioSyncManager: i.get<IAudioSyncManager>(),
           ),
         ),

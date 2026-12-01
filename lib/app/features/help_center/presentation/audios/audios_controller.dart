@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:background_downloader/background_downloader.dart';
 import 'package:dartz/dartz.dart';
 import 'package:mobx/mobx.dart';
+import 'package:penhas_native_audio/penhas_native_audio.dart';
+import '../../../../core/managers/native_audio_record_services.dart';
 
 import '../../../../core/entities/valid_fiel.dart';
 import '../../../../core/error/failures.dart';
@@ -39,6 +41,7 @@ abstract class _AudiosControllerBase with Store, MapFailureMessage {
   final IAudiosRepository _audiosRepository;
   final IAudioSyncManager _audioSyncManager;
   StreamSubscription<TaskUpdate>? _taskSubscription;
+  StreamSubscription<Map<String, dynamic>>? _nativeSubscription;
 
   @observable
   ObservableFuture<Either<Failure, AudioModel>>? _fetchProgress;
@@ -111,6 +114,14 @@ abstract class _AudiosControllerBase with Store, MapFailureMessage {
   }
 
   void initUpdatesListener() {
+    if (nativeAudioEnabled) {
+      _nativeSubscription ??= PenhasNativeAudio().events.listen((event) {
+        if (['upload', 'chunkFinalized', 'signedUpload']
+            .contains(event['type'])) {
+          loadPage();
+        }
+      });
+    }
     // Listen via the manager's broadcast re-emit — NOT FileDownloader().updates
     // directly (that single-subscription stream is already owned by
     // AudioSyncManager; a second .listen throws and aborts initState).
@@ -129,6 +140,7 @@ abstract class _AudiosControllerBase with Store, MapFailureMessage {
 
   void dispose() {
     _taskSubscription?.cancel();
+    _nativeSubscription?.cancel();
     _audioPlayer.dispose();
   }
 }
@@ -147,8 +159,16 @@ extension _AudiosControllerBasePrivate on _AudiosControllerBase {
     );
   }
 
-  void handleLoadPageError(Failure failure) {
+  Future<void> handleLoadPageError(Failure failure) async {
     final message = mapFailureMessage(failure);
+    if (nativeAudioEnabled) {
+      final pending = await _audioSyncManager.pendingUploads();
+      if (pending.isNotEmpty) {
+        currentState =
+            AudiosState.loaded(pending.map(buildPendingTile).toList(), message);
+        return;
+      }
+    }
     currentState = AudiosState.error(message);
   }
 
@@ -208,7 +228,11 @@ extension _AudiosControllerBasePrivate on _AudiosControllerBase {
     final status = pending['status'];
     final uploadStatus = status == 'running'
         ? TileUploadStatus.uploading
-        : TileUploadStatus.waitingNetwork;
+        : status == 'action_required'
+            ? TileUploadStatus.actionRequired
+            : status == 'waiting_retry'
+                ? TileUploadStatus.waitingRetry
+                : TileUploadStatus.waitingNetwork;
 
     return AudioPlayTileEntity(
       audio: AudioEntity(
@@ -219,11 +243,31 @@ extension _AudiosControllerBasePrivate on _AudiosControllerBase {
         isRequested: false,
         isRequestGranted: false,
       ),
-      description: status == 'running'
-          ? 'Enviando áudio... $progress%'
-          : 'Aguardando rede para enviar',
+      description:
+          (pending['kind'] == 'audit' ? 'Registros de auditoria · ' : '') +
+              (status == 'action_required'
+                  ? pending['reason'] == 'credentials'
+                      ? 'Envio requer ação · Entre novamente na sua conta'
+                      : 'Envio requer ação · arquivo preservado'
+                  : status == 'waiting_retry'
+                      ? 'Nova tentativa agendada · arquivo preservado'
+                      : status == 'running'
+                          ? 'Enviando áudio... $progress%'
+                          : status == 'nativePending'
+                              ? 'Salvo neste aparelho · envio pendente'
+                              : status == 'interrupted'
+                                  ? 'Gravação interrompida · arquivo preservado'
+                                  : 'Aguardando rede para enviar'),
       onPlayAudio: (_) {},
-      onActionSheet: (_) {},
+      onActionSheet: (_) async {
+        if (!nativeAudioEnabled) return;
+        try {
+          await PenhasNativeAudio().retry();
+          await loadPage();
+        } catch (_) {
+          errorMessage = 'Não foi possível retomar o envio.';
+        }
+      },
       uploadStatus: uploadStatus,
       uploadProgress: double.tryParse(progress),
     );

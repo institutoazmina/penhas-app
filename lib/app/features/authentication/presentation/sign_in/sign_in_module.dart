@@ -1,4 +1,5 @@
 import 'package:flutter_modular/flutter_modular.dart';
+import '../../../../core/managers/native_audio_record_services.dart';
 
 import '../../../../core/managers/app_configuration.dart';
 import '../../../../core/managers/audio_record_services.dart';
@@ -260,7 +261,13 @@ class SignInModule extends Module {
           (i) => LocationServices(),
         ),
         Bind.factory<IAudioRecordServices>(
-          (i) => AudioRecordServices(
+          (i) => nativeAudioEnabled ? NativeAudioRecordServices(
+            configuration: i.get<IApiServerConfigure>(),
+            durations: () async {
+              final value = await i.get<SecurityModeActionFeature>().audioDuration;
+              return (value.audioEachDuration, value.audioFullDuration);
+            },
+          ) : AudioRecordServices(
             audioSyncManager: i.get<IAudioSyncManager>(),
           ),
         )

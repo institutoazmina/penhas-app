@@ -1,0 +1,12 @@
+appId: ${APP_ID}
+name: Sign in disposable native audio acceptance account
+---
+- tapOn: "E-mail"
+- inputText: ${TEST_EMAIL}
+- tapOn: "Senha"
+- inputText: ${TEST_PASSWORD}
+- hideKeyboard
+- tapOn: "Entrar"
+- extendedWaitUntil:
+    notVisible: "Esqueci minha senha"
+    timeout: 30000

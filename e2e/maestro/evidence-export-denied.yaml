@@ -1,0 +1,15 @@
+appId: ${APP_ID}
+name: Evidence export reports denied access without opening share
+---
+# Start on Minhas gravações with a signed session whose download is not granted.
+# Build with PENHAS_NATIVE_AUDIO=true and use the authenticated fixture account.
+- tapOn:
+    text: "Mais opções"
+    index: 0
+- tapOn: "Exportar evidências"
+- assertVisible: "Baixar e salvar ou compartilhar"
+- tapOn: "Baixar e salvar ou compartilhar"
+- extendedWaitUntil:
+    visible: "Acesso não autorizado.*"
+    timeout: 90000
+- assertVisible: "Baixar e salvar ou compartilhar"

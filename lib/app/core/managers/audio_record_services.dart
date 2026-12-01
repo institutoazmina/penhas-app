@@ -17,11 +17,27 @@ import '../extension/asuka.dart';
 import '../states/audio_permission_state.dart';
 import 'audio_sync_manager.dart';
 
+class AudioGap {
+  const AudioGap({required this.start, this.end, required this.bounds});
+  final String start;
+  final String? end;
+  final String bounds;
+}
+
 class AudioActivity {
-  AudioActivity(this.time, this.decibels);
+  AudioActivity(this.time, this.decibels,
+      {this.status = 'recording',
+      int? gapCount,
+      this.gaps = const [],
+      this.recoveryWarnings = const []})
+      : gapCount = gapCount ?? gaps.length;
 
   final String time;
   final double decibels;
+  final String status;
+  final int gapCount;
+  final List<AudioGap> gaps;
+  final List<String> recoveryWarnings;
 }
 
 abstract class IAudioRecordServices {
@@ -40,7 +56,8 @@ abstract class IAudioRecordServices {
   Future<void> dispose();
 }
 
-class AudioRecordServices implements IAudioRecordServices {
+class AudioRecordServices extends AudioPermissionServices
+    implements IAudioRecordServices {
   AudioRecordServices({
     required IAudioSyncManager audioSyncManager,
     FlutterSoundRecorder? recorder,
@@ -113,7 +130,10 @@ class AudioRecordServices implements IAudioRecordServices {
       logError(e, stack);
     }
   }
+}
 
+/// Permission UX shared by the legacy recorder and the native evidence module.
+abstract class AudioPermissionServices implements IAudioRecordServices {
   @override
   Future<AudioPermissionState> permissionStatus() async {
     final status = await Permission.microphone.status;
@@ -244,7 +264,9 @@ extension _AudioRecordServices on AudioRecordServices {
       _cancelRecorderSubscriptions();
     }
   }
+}
 
+extension _AudioPermissionServices on AudioPermissionServices {
   Future<AudioPermissionState> _askForPermissionIfNeeded(
     AudioPermissionState state,
   ) async {

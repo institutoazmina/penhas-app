@@ -15,6 +15,7 @@ platform :android do
     options ||= {}
     puts "Building release APK, API Base URL: #{$api_base_url}"
     cmd = "flutter build apk --release --dart-define=PENHAS_BASE_URL=#{$api_base_url}"
+    cmd += " --dart-define=PENHAS_NATIVE_AUDIO=#{ENV['PENHAS_NATIVE_AUDIO'] == 'true'}"
     cmd += " --build-name=#{options[:version_name]}" if options[:version_name] && !options[:version_name].to_s.empty?
     cmd += " --build-number=#{options[:build_number]}" if options[:build_number]
     sh(cmd)
@@ -27,6 +28,7 @@ platform :android do
     options ||= {}
     puts "Building release Bundle, API Base URL: #{$api_base_url}"
     cmd = "flutter build appbundle --release --dart-define=PENHAS_BASE_URL=#{$api_base_url}"
+    cmd += " --dart-define=PENHAS_NATIVE_AUDIO=#{ENV['PENHAS_NATIVE_AUDIO'] == 'true'}"
     cmd += " --build-number=#{options[:build_number]}" if options[:build_number] && !options[:build_number].to_s.empty?
     sh(cmd)
   end

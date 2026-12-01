@@ -6,6 +6,7 @@ import '../../../../../core/managers/audio_record_services.dart';
 import '../../../../../shared/design_system/colors.dart';
 import '../../../../authentication/presentation/shared/snack_bar_handler.dart';
 import 'audio_record_controller.dart';
+import 'audio_record_controls.dart';
 import 'sound_record_widget.dart';
 
 class AudioRecordPage extends StatefulWidget {
@@ -23,6 +24,7 @@ class AudioRecordPage extends StatefulWidget {
 class _AudioRecordState extends State<AudioRecordPage> with SnackBarHandler {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   AudioActivity? _audioActivity;
+  bool _changingRecording = false;
   StreamSubscription? _streamSubscription;
   AudioRecordController get controller => widget.controller;
 
@@ -30,13 +32,25 @@ class _AudioRecordState extends State<AudioRecordPage> with SnackBarHandler {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((timeStamp) async {
-      await controller.startAudioRecord();
+      try {
+        await controller.startAudioRecord();
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _audioActivity = AudioActivity('', 0, status: 'error'));
+        showSnackBar(
+            scaffoldKey: _scaffoldKey,
+            message: 'Não foi possível iniciar a gravação.');
+      }
     });
 
     _streamSubscription = controller.audioActivity.listen((event) {
+      if (!mounted) return;
       setState(() {
         _audioActivity = event;
       });
+    }, onError: (_) {
+      if (!mounted) return;
+      setState(() => _audioActivity = AudioActivity('', 0, status: 'error'));
     });
   }
 
@@ -46,6 +60,24 @@ class _AudioRecordState extends State<AudioRecordPage> with SnackBarHandler {
     _streamSubscription = null;
 
     super.dispose();
+  }
+
+  Future<void> _changeRecording(Future<void> Function() action) async {
+    if (_changingRecording) return;
+    setState(() => _changingRecording = true);
+    try {
+      await action();
+    } catch (_) {
+      if (mounted) {
+        showSnackBar(
+          scaffoldKey: _scaffoldKey,
+          message:
+              'Não foi possível alterar a gravação. Confira o estado exibido.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _changingRecording = false);
+    }
   }
 
   @override
@@ -62,9 +94,29 @@ class _AudioRecordState extends State<AudioRecordPage> with SnackBarHandler {
           backgroundColor: DesignSystemColors.ligthPurple,
           foregroundColor: DesignSystemColors.white,
         ),
-        body: SoundRecordWidget(
-          audioActivity: _audioActivity,
-          onPressed: () async => controller.stopAudioRecord(),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              SizedBox(
+                height: 280,
+                child: SoundRecordWidget(
+                  audioActivity: _audioActivity,
+                  onPressed: () async => controller.stopAudioRecord(),
+                ),
+              ),
+              AudioRecordControls(
+                activity: _audioActivity,
+                busy: _changingRecording,
+                onPause: controller.supportsPause
+                    ? () => _changeRecording(controller.pauseAudioRecord)
+                    : null,
+                onResume: controller.supportsPause
+                    ? () => _changeRecording(controller.resumeAudioRecord)
+                    : null,
+              ),
+            ],
+          ),
         ),
       ),
     );

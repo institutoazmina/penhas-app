@@ -4,6 +4,7 @@ import 'package:flutter_modular/flutter_modular.dart';
 import 'package:mobx/mobx.dart';
 
 import '../../../../../core/managers/audio_record_services.dart';
+import '../../../../../core/managers/native_audio_record_services.dart';
 import '../../../../authentication/presentation/shared/map_failure_message.dart';
 import '../../../domain/entities/audio_record_duration_entity.dart';
 import '../../../domain/usecases/security_mode_action_feature.dart';
@@ -33,7 +34,7 @@ abstract class _AudioRecordController with Store, MapFailureMessage {
   Future<void> startAudioRecord() async {
     _audioDurationEntity ??= await _featureToogle.audioDuration;
 
-    _setRotateTimer();
+    if (!nativeAudioEnabled) _setRotateTimer();
     return _audioServices.start();
   }
 
@@ -44,12 +45,22 @@ abstract class _AudioRecordController with Store, MapFailureMessage {
   }
 
   Stream<AudioActivity> get audioActivity => _audioServices.onProgress;
+  bool get supportsPause => _audioServices is NativeAudioRecordServices;
+  Future<void> pauseAudioRecord() async {
+    final service = _audioServices;
+    if (service is NativeAudioRecordServices) await service.pause();
+  }
+
+  Future<void> resumeAudioRecord() async {
+    final service = _audioServices;
+    if (service is NativeAudioRecordServices) await service.resume();
+  }
 
   Future<void> dispose() async {
     _recording = false;
     _rotateAudioTimer?.cancel();
     await _audioServices.stop();
-    _audioServices.dispose();
+    await _audioServices.dispose();
   }
 
   void _setRotateTimer() {

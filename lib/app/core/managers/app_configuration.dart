@@ -1,14 +1,19 @@
 import 'dart:convert';
+
 import 'dart:io';
 
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:penhas_native_audio/penhas_native_audio.dart';
+import 'package:http/http.dart' as http;
+import 'native_audio_record_services.dart';
 
 import '../../features/appstate/domain/entities/app_state_entity.dart';
 import '../../shared/logger/log.dart';
 import '../data/authorization_status.dart';
 import '../storage/i_local_storage.dart';
+import '../network/api_server_configure.dart';
 
 const String _apiBaseUrl = String.fromEnvironment(
   'PENHAS_BASE_URL',
@@ -41,9 +46,11 @@ class AppConfiguration implements IAppConfiguration {
     required ILocalStorage storage,
     HiveInterface? hive,
     FlutterBackgroundService? flutterBackgroundService,
+    http.Client? nativeAudioClient,
   })  : penhasServer = Uri.parse(apiBaseUrl),
         _storage = storage,
         _hive = hive ?? Hive,
+        _nativeAudioClient = nativeAudioClient,
         _flutterBackgroundService =
             flutterBackgroundService ?? FlutterBackgroundService();
 
@@ -54,6 +61,7 @@ class AppConfiguration implements IAppConfiguration {
   final ILocalStorage _storage;
   final HiveInterface _hive;
   final FlutterBackgroundService _flutterBackgroundService;
+  final http.Client? _nativeAudioClient;
 
   @override
   Future<String> get apiToken =>
@@ -81,7 +89,22 @@ class AppConfiguration implements IAppConfiguration {
 
   @override
   Future<void> saveApiToken({required String? token}) async {
+    if (nativeAudioEnabled && token != await apiToken) {
+      await PenhasNativeAudio().suspend();
+      await _storage.delete(_offlineHash);
+    }
     await _storage.put(_tokenKey, token);
+    if (nativeAudioEnabled && token != null && token.isNotEmpty) {
+      // Prepare while login has connectivity, rather than when capture starts.
+      // Inactive/restricted accounts can still log in; capture reports missing
+      // preparation, and the mainboard retries after account activation.
+      try {
+        await configureNativeAudio(ApiServerConfigure(appConfiguration: this),
+            client: _nativeAudioClient);
+      } catch (e, stack) {
+        logError(e, stack);
+      }
+    }
     return;
   }
 
@@ -93,6 +116,9 @@ class AppConfiguration implements IAppConfiguration {
 
   @override
   Future<void> logout() async {
+    if (nativeAudioEnabled) {
+      await PenhasNativeAudio().suspend();
+    }
     await Future.wait([
       _storage.delete(_tokenKey),
       _storage.delete(_offlineHash),

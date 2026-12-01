@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../../../core/entities/user_location.dart';
 import '../../../../core/managers/audio_record_services.dart';
+import '../../../../core/managers/native_audio_record_services.dart';
 import '../../../../core/managers/location_services.dart';
 import '../../../../shared/logger/log.dart';
 import '../../../../shared/widgets/request_location_permission_content_widget.dart';
@@ -30,6 +31,7 @@ class StealthSecurityAction {
   int _currentRecordDuration = 0;
   AudioRecordDurationEntity? _audioDurationEntity;
   StreamController<bool>? _streamController = StreamController.broadcast();
+  StreamSubscription<AudioActivity>? _nativeStateSubscription;
 
   Stream<bool> get isRunning => _streamController!.stream;
 
@@ -45,13 +47,14 @@ class StealthSecurityAction {
   Future<void> stop() async {
     _recording = false;
     _rotateAudioTimer?.cancel();
-    _audioServices.stop();
+    await _audioServices.stop();
     _streamController!.add(false);
   }
 
   Future<void> dispose() async {
     await stop();
-    _audioServices.dispose();
+    await _nativeStateSubscription?.cancel();
+    await _audioServices.dispose();
 
     try {
       if (_streamController != null) {
@@ -89,7 +92,26 @@ class StealthSecurityAction {
   Future<void> _startAudioRecord() async {
     _audioDurationEntity ??= await _featureToggle.audioDuration;
 
-    _setRotateTimer();
+    if (nativeAudioEnabled) {
+      _nativeStateSubscription ??= _audioServices.onProgress.listen((activity) {
+        if ([
+          'stopped',
+          'error',
+          'failed',
+          'needs_user_action',
+          'interrupted',
+          'paused'
+        ].contains(activity.status)) {
+          _recording = false;
+          _streamController?.add(false);
+        } else if (activity.status == 'recording') {
+          _recording = true;
+          _streamController?.add(true);
+        }
+      });
+    } else {
+      _setRotateTimer();
+    }
     return _audioServices.start();
   }
 

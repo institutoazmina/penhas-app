@@ -90,18 +90,13 @@ mixin _$PenhasDrawerController on _PenhasDrawerControllerBase, Store {
     });
   }
 
-  late final _$_PenhasDrawerControllerBaseActionController =
-      ActionController(name: '_PenhasDrawerControllerBase', context: context);
+  late final _$logoutPressedAsyncAction = AsyncAction(
+      '_PenhasDrawerControllerBase.logoutPressed',
+      context: context);
 
   @override
-  void logoutPressed() {
-    final _$actionInfo = _$_PenhasDrawerControllerBaseActionController
-        .startAction(name: '_PenhasDrawerControllerBase.logoutPressed');
-    try {
-      return super.logoutPressed();
-    } finally {
-      _$_PenhasDrawerControllerBaseActionController.endAction(_$actionInfo);
-    }
+  Future<void> logoutPressed() {
+    return _$logoutPressedAsyncAction.run(() => super.logoutPressed());
   }
 
   @override

@@ -1,0 +1,53 @@
+name: penhas-native-audio-poc
+services:
+  web:
+    build:
+      context: ${PENHAS_BACKEND_DIR:-../../../../penhas-backend-py}
+      target: dev
+    ports: ["127.0.0.1:18000:8000"]
+    volumes:
+      - ${PENHAS_BACKEND_DIR:-../../../../penhas-backend-py}:/app
+      - /app/.venv
+    environment:
+      POSTGRES_DB: penhas_audio_poc
+      POSTGRES_USER: penhas
+      POSTGRES_PASSWORD: penhas
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      IS_TEST: 1
+      NATIVE_AUDIO_IDENTITY_ISSUER: https://native-audio-poc.invalid/legacy
+      CNEFE_SKIP_PREFLIGHT: 1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_STORAGE_BUCKET_NAME: penhas-native-audio-poc
+      AWS_S3_ENDPOINT_URL: http://ministack:4566
+      AWS_S3_ADDRESSING_STYLE: path
+      REDIS_URL: redis://redis:6379/0
+      CACHE_URL: redis://redis:6379/1
+      SECRET_KEY: native-audio-poc-local-only-not-a-production-secret
+    depends_on:
+      db: {condition: service_healthy}
+      ministack: {condition: service_started}
+  db:
+    image: mirror.gcr.io/postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: penhas_audio_poc
+      POSTGRES_USER: penhas
+      POSTGRES_PASSWORD: penhas
+    ports: ["127.0.0.1:15432:5432"]
+    volumes:
+      - ${PENHAS_BACKEND_DIR:-../../../../penhas-backend-py}/docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U penhas -d penhas_audio_poc"]
+      interval: 2s
+      retries: 30
+  ministack:
+    image: nahuelnucera/ministack:latest
+    ports: ["127.0.0.1:14566:4566"]
+    environment:
+      GATEWAY_PORT: 4566
+      S3_PERSIST: 1
+      PERSIST_STATE: 1
+  redis:
+    image: mirror.gcr.io/redis:7-alpine
+    ports: ["127.0.0.1:16379:6379"]

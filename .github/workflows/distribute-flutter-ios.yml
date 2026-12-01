@@ -115,4 +115,5 @@ jobs:
           KEYCHAIN_PATH: ${{ runner.temp }}/app-signing.keychain-db
           KEYCHAIN_PWD: ${{ secrets.KEYCHAIN_PWD }}
           PENHAS_BASE_URL: ${{ secrets.PENHAS_BASE_URL }}
+          PENHAS_NATIVE_AUDIO: ${{ vars.PENHAS_NATIVE_AUDIO || 'false' }}
           TMP_DEVICES_FILE: ${{ runner.temp }}/ios_devices.txt
