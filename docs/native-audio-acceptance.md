@@ -58,6 +58,30 @@ compilado com o novo transporte e leitura de `Retry-After`.
 Os ensaios Maestro e background descritos abaixo antecedem esse transporte:
 não constituem uma nova qualificação de URLSession em segundo plano.
 
+## Correções da revisão e gravação exclusivamente nativa
+
+- Nova captura após `needs_user_action`: regressão Flutter falhou antes da
+  correção e passou depois; preserva a sessão anterior e inicia outra por ação
+  explícita da usuária, sem exigir rede.
+- Falha observada de captura agora persiste `capture_error`, origem
+  `native_observation` e motivo `capture_failed`. Regressões Swift/Kotlin
+  verificam o evento após reabrir o armazenamento e preservação dos bytes.
+- Exportação de cadeia iniciada por `start`: regressão retornava 409 e agora
+  passa pela API e pelo verificador independente. Ingestão e verificador
+  compartilham a mesma validação do manifesto.
+- Construção do gravador e persistência criptografada foram centralizadas.
+- Removidos gravador Flutter legado, rotação por timers e feature flag.
+  `flutter_sound`, sua interface, implementação web e pod foram removidos.
+  Reprodução reutiliza just_audio, já presente no app, com testes de falha,
+  conclusão, descarte e identificação dos containers AAC/MP4/WAV.
+
+Validação no checkout da PR: **1.011 testes Flutter passaram / 35 ignorados**;
+Swift **48 passaram / 2 integrações ignoradas** e Kotlin **45 passaram / 2
+integrações ignoradas** (sem token nesse comando). Backend **126 passaram**
+com PostgreSQL/MiniStack. Geração de código, build iOS simulator e compilação
+do plugin Android passaram. O tamanho dos artefatos release não foi comparado;
+qualificação em hardware continua necessária antes da distribuição final.
+
 ## Limites de evidência e implantação (distintos de bugs funcionais)
 
 ### Watermark e cleanup — TDD
@@ -128,7 +152,7 @@ Evidência de interface, além dos testes com canal simulado:
   sessão, reconstrução dos serviços Dart, nova gravação, conta não preparada,
   troca de conta/endpoint e remoção da sessão.
 - Flutter completo em modo CI: **1019 passaram, 36 ignorados**. O teste de
-  login nativo é executado separadamente com `PENHAS_NATIVE_AUDIO=true`.
+  login nativo era executado separadamente na fase opt-in; agora roda por padrão.
 - Suíte focada com áudio nativo habilitado: **12 passaram**, incluindo logout.
   Scheduler Android: **3 passaram**. Análise estática focada sem problemas.
 - Builds debug Android e iOS simulator compilaram com a correção.
@@ -228,22 +252,23 @@ Logs em `$TMPDIR/opencode/remove-oidc-*.log`.
 - iOS release: `build/ios/iphoneos/Runner.app`, bundle
   `dev.penhas.alphacode.com.br`, mesma base de homologação, **sem assinatura**.
 
-Todos usam `PENHAS_NATIVE_AUDIO=true`, sem parâmetros de provedor externo.
-As lanes Fastlane Android/iOS agora repassam a variável de ambiente
-`PENHAS_NATIVE_AUDIO=true` ao compilador. Sem essa variável, o recurso continua
-desabilitado. Defina-a no job de publicação de teste depois de preparar o backend.
-Os workflows de distribuição leem `vars.PENHAS_NATIVE_AUDIO`, com padrão `false`.
+Esses artefatos são históricos da fase opt-in e precisam ser regenerados.
+O app agora usa exclusivamente o módulo nativo: a flag de seleção, o gravador
+Dart e seus timers foram removidos. A reprodução reutiliza just_audio (já
+incluído pelo renderizador HTML), sem flutter_sound. A sincronização de arquivos AAC já existentes
+permanece para esvaziar filas de versões anteriores; ela não cria gravações.
+O serviço de background do manual de fuga continua necessário.
 O build iOS release sem assinatura não é um IPA instalável nem um upload
 TestFlight. A distribuição deve usar o pipeline de assinatura existente.
 `security find-identity -v -p codesigning` retornou **0 identidades válidas**
 no Mac. Gerar um IPA assinado localmente depende de instalar certificado com
 chave privada; um provisioning profile sozinho não é suficiente.
 O backend de homologação precisa receber as rotas/migrações e configuração
-de armazenamento antes de distribuir uma versão com o recurso habilitado.
+de armazenamento antes de distribuir esta versão.
 Não foi feita publicação nem implantação remota nesta etapa.
 Uma consulta GET sem credencial ao endpoint de identidade de homologação
 retornou **HTTP 404**. Isso não comprova disponibilidade das novas rotas; é
-necessário validar a implantação antes de habilitar o recurso na distribuição.
+necessário validar a implantação antes da distribuição.
 
 Manifesto de hashes dos builds:
 `$TMPDIR/opencode/remove-oidc-builds.json`.

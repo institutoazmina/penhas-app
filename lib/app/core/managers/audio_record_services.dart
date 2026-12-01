@@ -2,11 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_modular/flutter_modular.dart';
-import 'package:flutter_sound/flutter_sound.dart';
-import 'package:intl/intl.dart' show DateFormat;
-import 'package:logger/logger.dart' show Level;
 import 'package:permission_handler/permission_handler.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../shared/design_system/buttons/styles.dart';
 import '../../shared/design_system/colors.dart';
@@ -15,7 +11,6 @@ import '../../shared/design_system/widgets/buttons/penhas_button.dart';
 import '../../shared/logger/log.dart';
 import '../extension/asuka.dart';
 import '../states/audio_permission_state.dart';
-import 'audio_sync_manager.dart';
 
 class AudioGap {
   const AudioGap({required this.start, this.end, required this.bounds});
@@ -47,8 +42,6 @@ abstract class IAudioRecordServices {
 
   Future<void> start();
 
-  Future<void> rotate();
-
   Future<void> stop();
 
   Stream<AudioActivity> get onProgress;
@@ -56,83 +49,7 @@ abstract class IAudioRecordServices {
   Future<void> dispose();
 }
 
-class AudioRecordServices extends AudioPermissionServices
-    implements IAudioRecordServices {
-  AudioRecordServices({
-    required IAudioSyncManager audioSyncManager,
-    FlutterSoundRecorder? recorder,
-  })  : _audioSyncManager = audioSyncManager,
-        _recorder = recorder ?? FlutterSoundRecorder(logLevel: Level.warning);
-
-  final _audioCodec = Codec.aacADTS;
-  final FlutterSoundRecorder _recorder;
-  final IAudioSyncManager _audioSyncManager;
-
-  late int _sessionSequence;
-  String? _currentAudionSession;
-  Duration _currentDuration = Duration.zero;
-  Duration _runningDuration = Duration.zero;
-
-  StreamSubscription? _recorderSubscription;
-  StreamController<AudioActivity>? _streamController =
-      StreamController.broadcast();
-
-  @override
-  Stream<AudioActivity> get onProgress => _streamController!.stream;
-
-  @override
-  Future<void> start() async {
-    _sessionSequence = 0;
-    _currentAudionSession = const Uuid().v4();
-    _streamController ??= StreamController.broadcast();
-
-    final currentPermission = await permissionStatus();
-    final hasRecordPermission = currentPermission.maybeWhen(
-      granted: () => true,
-      orElse: () => false,
-    );
-
-    if (hasRecordPermission) {
-      await _setupRecordEnvironment();
-    } else {
-      requestPermission();
-    }
-  }
-
-  @override
-  Future<void> stop() async {
-    try {
-      if (_recorder.isStopped) return;
-
-      await _recorder.stopRecorder();
-      await _audioSyncManager.syncAudio();
-    } catch (e, stack) {
-      logError(e, stack);
-    }
-  }
-
-  @override
-  Future<void> rotate() async {
-    await _setupRecordEnvironment();
-    await _audioSyncManager.syncAudio();
-  }
-
-  @override
-  Future<void> dispose() async {
-    _cancelRecorderSubscriptions();
-    await _releaseAudioSession();
-    await _audioSyncManager.syncAudio();
-
-    try {
-      _streamController?.close();
-      _streamController = null;
-    } catch (e, stack) {
-      logError(e, stack);
-    }
-  }
-}
-
-/// Permission UX shared by the legacy recorder and the native evidence module.
+/// Microphone permission UX for native capture.
 abstract class AudioPermissionServices implements IAudioRecordServices {
   @override
   Future<AudioPermissionState> permissionStatus() async {
@@ -171,97 +88,6 @@ extension _PermissionStatusMap on PermissionStatus {
         return const AudioPermissionState.undefined();
       case PermissionStatus.provisional:
         return const AudioPermissionState.granted();
-    }
-  }
-}
-
-extension _AudioRecordServices on AudioRecordServices {
-  void _cancelRecorderSubscriptions() {
-    _recorderSubscription?.cancel();
-    _recorderSubscription = null;
-
-    _streamController?.close();
-  }
-
-  Future<void> _releaseAudioSession() async {
-    try {
-      final isRecorderStopped = _recorder.isStopped;
-      if (!isRecorderStopped) {
-        await _recorder.stopRecorder();
-      }
-      await _recorder.closeRecorder();
-    } catch (e, stack) {
-      logError(e, stack);
-    }
-  }
-
-  Future<void> _setupRecordEnvironment() async {
-    await _releaseAudioSession();
-    await _recorder.openRecorder();
-
-    _currentDuration = Duration(
-      milliseconds:
-          _currentDuration.inMilliseconds + _runningDuration.inMilliseconds,
-    );
-
-    _sessionSequence += 1;
-    final audioFileName = await _audioSyncManager.audioFile(
-      session: _currentAudionSession,
-      sequence: _sessionSequence.toString(),
-    );
-
-    await _startRecorder(audioFileName);
-  }
-
-  Future<void> _startRecorder(String path) async {
-    try {
-      await _recorder
-          .setSubscriptionDuration(const Duration(milliseconds: 100));
-      await _recorder.startRecorder(
-        codec: _audioCodec,
-        toFile: path,
-        bitRate: 96000,
-        sampleRate: 32000,
-      );
-
-      _recorderSubscription = _recorder.onProgress?.listen(
-        (e) {
-          _runningDuration = e.duration;
-          final DateTime date = DateTime.fromMillisecondsSinceEpoch(
-            _runningDuration.inMilliseconds + _currentDuration.inMilliseconds,
-            isUtc: true,
-          );
-          final String recordTime =
-              DateFormat('mm:ss:SS', 'en_GB').format(date).substring(0, 8);
-          _streamController!.add(AudioActivity(recordTime, e.decibels ?? 0));
-        },
-        onError: catchErrorLogger,
-      );
-    } catch (err, stack) {
-      logError(err, stack);
-      try {
-        // PALLIATIVE_FIX_20260523
-        await _recorder.startRecorder(
-          codec: Codec.aacMP4,
-          toFile: path,
-          bitRate: 96000,
-          sampleRate: 32000,
-        ); // PALLIATIVE_FIX_20260523
-      } catch (fallbackErr, fallbackStack) {
-        // PALLIATIVE_FIX_20260523
-        logError(fallbackErr, fallbackStack); // PALLIATIVE_FIX_20260523
-        _stopRecorder(); // PALLIATIVE_FIX_20260523
-      } // PALLIATIVE_FIX_20260523
-    }
-  }
-
-  Future<void> _stopRecorder() async {
-    try {
-      await _recorder.stopRecorder();
-      _cancelRecorderSubscriptions();
-    } catch (err, stack) {
-      logError(err, stack);
-      _cancelRecorderSubscriptions();
     }
   }
 }

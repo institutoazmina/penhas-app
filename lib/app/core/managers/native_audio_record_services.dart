@@ -9,9 +9,6 @@ import 'package:uuid/uuid.dart';
 import '../network/api_server_configure.dart';
 import 'audio_record_services.dart';
 
-/// Opt in only on builds pointed at the native-v1-capable Python backend.
-const nativeAudioEnabled = bool.fromEnvironment('PENHAS_NATIVE_AUDIO');
-
 Future<Map<String, dynamic>> nativeRecoveryHistory(
     IApiServerConfigure configuration) async {
   final identity = await _recordingIdentity(configuration);
@@ -124,7 +121,6 @@ class NativeAudioRecordServices extends AudioPermissionServices
     if ((recovered['recoveryWarnings'] as List? ?? const []).isNotEmpty ||
         recovered['state'] == 'needs_user_action') {
       _onEvent(recovered);
-      return;
     }
     final (_, maximum) = await durations();
     await _native.start(
@@ -165,8 +161,6 @@ class NativeAudioRecordServices extends AudioPermissionServices
     ));
   }
 
-  @override
-  Future<void> rotate() async {} // Native sample count controls segmentation.
   @override
   Future<void> stop() => _native.stop();
   @override

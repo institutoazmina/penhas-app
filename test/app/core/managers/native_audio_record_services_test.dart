@@ -43,32 +43,33 @@ void main() {
     messenger.setMockMethodCallHandler(events, null);
   });
 
-  test('starts a new recording offline using the persisted account identity',
-      () async {
-    final calls = <String>[];
-    messenger.setMockMethodCallHandler(events, (_) async => null);
-    messenger.setMockMethodCallHandler(methods, (call) async {
-      calls.add(call.method);
-      if (call.method == 'configuredOwner') return 'persisted-owner';
-      if (call.method == 'getState') return {'state': 'stopped'};
-      if (call.method == 'start') return null;
-      throw StateError('Unexpected native call: ${call.method}');
+  for (final recoveredState in ['stopped', 'needs_user_action']) {
+    test('starts a new recording offline after $recoveredState', () async {
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(events, (_) async => null);
+      messenger.setMockMethodCallHandler(methods, (call) async {
+        calls.add(call.method);
+        if (call.method == 'configuredOwner') return 'persisted-owner';
+        if (call.method == 'getState') return {'state': recoveredState};
+        if (call.method == 'start') return null;
+        throw StateError('Unexpected native call: ${call.method}');
+      });
+      var requests = 0;
+      final client = MockClient((_) async {
+        requests++;
+        throw http.ClientException('No network');
+      });
+      final recorder = _GrantedRecorder(client: client);
+      try {
+        await recorder.start();
+        expect(calls, contains('start'));
+        expect(requests, 0);
+      } finally {
+        await recorder.dispose();
+        client.close();
+      }
     });
-    var requests = 0;
-    final client = MockClient((_) async {
-      requests++;
-      throw http.ClientException('No network');
-    });
-    final recorder = _GrantedRecorder(client: client);
-    try {
-      await recorder.start();
-      expect(calls, contains('start'));
-      expect(requests, 0);
-    } finally {
-      await recorder.dispose();
-      client.close();
-    }
-  });
+  }
 
   for (final state in ['stopped', 'recording']) {
     test('never starts or attaches to $state from an unprepared account',
@@ -118,7 +119,8 @@ void main() {
           ],
         };
       }
-      throw StateError('Recovery must not start capture');
+      if (call.method == 'start') return null;
+      throw StateError('Unexpected native call: ${call.method}');
     });
     final client = MockClient((request) async {
       expect(request.headers['x-api-key'], 'test-only');

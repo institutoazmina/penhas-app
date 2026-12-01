@@ -144,11 +144,13 @@ public final class CaptureSession {
         // Persist failure even if repairing the partial segment itself fails.
         do { try finalize() }
         catch {
-            try store.updateSession(session, owner: owner, state: "failed", capturedFrames: totalBytes / 2)
+            try store.updateSession(session, owner: owner, state: "failed", capturedFrames: totalBytes / 2,
+                                    eventType: "capture_error", source: "native_observation", reason: "capture_failed")
             stopped = true
             throw error
         }
-        try store.updateSession(session, owner: owner, state: "failed", capturedFrames: totalBytes / 2)
+        try store.updateSession(session, owner: owner, state: "failed", capturedFrames: totalBytes / 2,
+                                eventType: "capture_error", source: "native_observation", reason: "capture_failed")
         stopped = true
     }
     private func finalize() throws {

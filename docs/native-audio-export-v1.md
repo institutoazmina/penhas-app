@@ -65,7 +65,7 @@ end observation and estimated/not-applicable gap classification.
 - Signed times and gaps are device observations/estimates, not independent proof
   of wall-clock accuracy, continuous recording or legal evidentiary status.
 
-In builds with `PENHAS_NATIVE_AUDIO=true`, **Minhas gravações → Mais opções →
+In the app, **Minhas gravações → Mais opções →
 Exportar evidências** provides an explicit authenticated download action followed
 by the platform destination chooser. Choose a supported save/share destination.
 The UI distinguishes errors, cancellation and destination selection; selection

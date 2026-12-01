@@ -127,20 +127,7 @@ public final class EvidenceStore {
         let original = try Data(contentsOf: final)
         record.sha256 = SHA256.hash(data: original).map { String(format: "%02x", $0) }.joined()
         if let encryptionKey {
-            let bytes = try encryptionKey()
-            guard bytes.count == 32 else { throw StoreError.invalid }
-            let key = SymmetricKey(data: bytes)
-            let sealed = try AES.GCM.seal(original, using: key, authenticating: associatedData(record))
-            guard let combined = sealed.combined else { throw StoreError.invalid }
-            let encryptedURL = folder.appendingPathComponent("audio.penc")
-            try (Data("PENC1".utf8) + combined).write(to: encryptedURL, options: .atomic)
-            let file = try FileHandle(forWritingTo: encryptedURL)
-            try file.synchronize()
-            try file.close()
-            // Verify the durable replacement before retiring the last plaintext.
-            guard try decrypt(Data(contentsOf: encryptedURL), record: record, key: key) == original else {
-                throw StoreError.invalid
-            }
+            try persistEncrypted(original, record: record, keyBytes: encryptionKey(), reuseExisting: false)
             record.encrypted = true
         }
         if let signedJournal {
@@ -279,12 +266,22 @@ public final class EvidenceStore {
         let original = try Data(contentsOf: final)
         guard SHA256.hash(data: original).map({ String(format: "%02x", $0) }).joined() == record.sha256
         else { throw StoreError.invalid }
-        let bytes = try encryptionKey()
-        guard bytes.count == 32 else { throw StoreError.invalid }
-        let key = SymmetricKey(data: bytes)
+        try persistEncrypted(original, record: record, keyBytes: encryptionKey(), reuseExisting: true)
+        try beforeWrite("migration_metadata")
+        var migrated = record
+        migrated.encrypted = true
+        try save(migrated)
+        try beforeWrite("migration_cleanup")
+        try FileManager.default.removeItem(at: final)
+    }
+
+    private func persistEncrypted(_ original: Data, record: Evidence, keyBytes: Data,
+                                  reuseExisting: Bool) throws {
+        guard keyBytes.count == 32 else { throw StoreError.invalid }
+        let key = SymmetricKey(data: keyBytes)
         let destination = try directory(record.id).appendingPathComponent("audio.penc")
-        if !FileManager.default.fileExists(atPath: destination.path) {
-            guard record.encrypted != true else { throw StoreError.invalid }
+        if !reuseExisting || !FileManager.default.fileExists(atPath: destination.path) {
+            guard !reuseExisting || record.encrypted != true else { throw StoreError.invalid }
             let sealed = try AES.GCM.seal(original, using: key, authenticating: associatedData(record))
             guard let combined = sealed.combined else { throw StoreError.invalid }
             try (Data("PENC1".utf8) + combined).write(to: destination, options: .atomic)
@@ -294,12 +291,6 @@ public final class EvidenceStore {
         try file.close()
         guard try decrypt(Data(contentsOf: destination), record: record, key: key) == original
         else { throw StoreError.invalid }
-        try beforeWrite("migration_metadata")
-        var migrated = record
-        migrated.encrypted = true
-        try save(migrated)
-        try beforeWrite("migration_cleanup")
-        try FileManager.default.removeItem(at: final)
     }
 
     public func recover() throws {

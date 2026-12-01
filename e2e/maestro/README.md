@@ -1,6 +1,6 @@
 # Native recording app checks
 
-Build with `--dart-define=PENHAS_NATIVE_AUDIO=true`. Install the build on an
+Build the app (native audio is the only recorder). Install the build on an
 Android device/emulator or iOS simulator, authenticate with a disposable test
 account, grant microphone permission, and open the Help Center.
 
@@ -36,7 +36,7 @@ References:
 - https://github.com/mobile-dev-inc/maestro-docs/blob/main/introduction/get-started/supported-platform/ios/uikit.md
 # Evidence export
 
-Build with `--dart-define=PENHAS_NATIVE_AUDIO=true`. Start on **Minhas gravações**
+Build the app. Start on **Minhas gravações**
 with a signed, synchronized test session first in the list.
 
 - `evidence-export-denied.yaml`: use an authenticated account whose first

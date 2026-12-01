@@ -1,6 +1,5 @@
 import 'package:flutter_modular/flutter_modular.dart';
-import '../../../../core/managers/native_audio_record_services.dart';
-import '../../../../core/network/api_server_configure.dart';
+import '../../../../core/managers/native_audio_record_binding.dart';
 
 import '../../../../core/managers/app_configuration.dart';
 import '../../../../core/managers/audio_play_services.dart';
@@ -447,20 +446,7 @@ class MainboardModule extends Module {
       ];
 
   List<Bind> get audioServicesBinds => [
-        Bind.factory<IAudioRecordServices>(
-          (i) => nativeAudioEnabled
-              ? NativeAudioRecordServices(
-                  configuration: i.get<IApiServerConfigure>(),
-                  durations: () async {
-                    final value =
-                        await i.get<SecurityModeActionFeature>().audioDuration;
-                    return (value.audioEachDuration, value.audioFullDuration);
-                  },
-                )
-              : AudioRecordServices(
-                  audioSyncManager: i.get<IAudioSyncManager>(),
-                ),
-        ),
+        nativeAudioRecordBinding(),
         Bind.factory<IAudioPlayServices>(
           (i) => AudioPlayServices(
             audioSyncManager: i.get<IAudioSyncManager>(),
@@ -623,7 +609,6 @@ class MainboardModule extends Module {
         ),
         Bind.factory(
           (i) => AudioRecordController(
-            featureToogle: i.get<SecurityModeActionFeature>(),
             audioServices: i.get<IAudioRecordServices>(),
           ),
         ),

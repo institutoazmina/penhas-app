@@ -6,8 +6,6 @@ import 'package:mobx/mobx.dart';
 import '../../../../../core/managers/audio_record_services.dart';
 import '../../../../../core/managers/native_audio_record_services.dart';
 import '../../../../authentication/presentation/shared/map_failure_message.dart';
-import '../../../domain/entities/audio_record_duration_entity.dart';
-import '../../../domain/usecases/security_mode_action_feature.dart';
 
 part 'audio_record_controller.g.dart';
 
@@ -15,26 +13,16 @@ class AudioRecordController extends _AudioRecordController
     with _$AudioRecordController {
   AudioRecordController({
     required IAudioRecordServices audioServices,
-    required SecurityModeActionFeature featureToogle,
-  }) : super(audioServices, featureToogle);
+  }) : super(audioServices);
 }
 
 abstract class _AudioRecordController with Store, MapFailureMessage {
-  _AudioRecordController(this._audioServices, this._featureToogle);
+  _AudioRecordController(this._audioServices);
 
   final IAudioRecordServices _audioServices;
-  final SecurityModeActionFeature _featureToogle;
-
-  bool _recording = true;
-  Timer? _rotateAudioTimer;
-  int _currentRecordDurantion = 0;
-  AudioRecordDurationEntity? _audioDurationEntity;
 
   @action
   Future<void> startAudioRecord() async {
-    _audioDurationEntity ??= await _featureToogle.audioDuration;
-
-    if (!nativeAudioEnabled) _setRotateTimer();
     return _audioServices.start();
   }
 
@@ -57,28 +45,7 @@ abstract class _AudioRecordController with Store, MapFailureMessage {
   }
 
   Future<void> dispose() async {
-    _recording = false;
-    _rotateAudioTimer?.cancel();
     await _audioServices.stop();
     await _audioServices.dispose();
-  }
-
-  void _setRotateTimer() {
-    _rotateAudioTimer = Timer.periodic(
-        Duration(seconds: _audioDurationEntity!.audioEachDuration), (timer) {
-      if (!_recording) {
-        timer.cancel();
-        return;
-      }
-
-      _currentRecordDurantion += _audioDurationEntity!.audioEachDuration;
-
-      if (_currentRecordDurantion >= _audioDurationEntity!.audioFullDuration) {
-        timer.cancel();
-        Modular.to.pop();
-      }
-
-      _audioServices.rotate();
-    });
   }
 }

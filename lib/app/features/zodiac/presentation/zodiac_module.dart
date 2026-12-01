@@ -1,10 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_modular/flutter_modular.dart';
-import '../../../core/managers/native_audio_record_services.dart';
-import '../../../core/network/api_server_configure.dart';
+import '../../../core/managers/native_audio_record_binding.dart';
 
 import '../../../core/managers/audio_record_services.dart';
-import '../../../core/managers/audio_sync_manager.dart';
 import '../../../core/managers/local_store.dart';
 import '../../../core/managers/location_services.dart';
 import '../../../core/managers/modules_sevices.dart';
@@ -30,7 +28,6 @@ class ZodiacModule extends WidgetModule {
         Bind.factory(
           (i) => StealthSecurityAction(
             audioServices: i.get<IAudioRecordServices>(),
-            featureToggle: i.get<SecurityModeActionFeature>(),
             locationService: i.get<ILocationServices>(),
             guardianRepository: i.get<IGuardianRepository>(),
           ),
@@ -46,20 +43,7 @@ class ZodiacModule extends WidgetModule {
         Bind.factory<ILocationServices>(
           (i) => LocationServices(),
         ),
-        Bind.factory<IAudioRecordServices>(
-          (i) => nativeAudioEnabled
-              ? NativeAudioRecordServices(
-                  configuration: i.get<IApiServerConfigure>(),
-                  durations: () async {
-                    final value =
-                        await i.get<SecurityModeActionFeature>().audioDuration;
-                    return (value.audioEachDuration, value.audioFullDuration);
-                  },
-                )
-              : AudioRecordServices(
-                  audioSyncManager: i.get<IAudioSyncManager>(),
-                ),
-        ),
+        nativeAudioRecordBinding(),
       ];
 
   @override

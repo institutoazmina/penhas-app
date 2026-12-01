@@ -16,11 +16,6 @@ import 'native_audio_record_services.dart';
 import 'package:penhas_native_audio/penhas_native_audio.dart';
 
 abstract class IAudioSyncManager {
-  Future<String> audioFile({
-    required String? session,
-    required String sequence,
-    String suffix,
-  });
   Future<bool> syncAudio();
   Future<Either<Failure, File>> cache(AudioEntity audio);
   Future<List<Map<String, String>>> pendingUploads();
@@ -55,15 +50,13 @@ class AudioSyncManager implements IAudioSyncManager {
   Future _init() async {
     _updatesSubscription = FileDownloader().updates.listen(_handleUpdate);
     await _migrateOrphanFiles();
-    if (nativeAudioEnabled) {
-      try {
-        final state = await PenhasNativeAudio().getState();
-        if (state['state'] != 'recording' && state['state'] != 'starting') {
-          await configureNativeAudio(_serverConfiguration);
-        }
-      } catch (e, stack) {
-        logError(e, stack);
+    try {
+      final state = await PenhasNativeAudio().getState();
+      if (state['state'] != 'recording' && state['state'] != 'starting') {
+        await configureNativeAudio(_serverConfiguration);
       }
+    } catch (e, stack) {
+      logError(e, stack);
     }
   }
 
@@ -137,27 +130,6 @@ class AudioSyncManager implements IAudioSyncManager {
   }
 
   @override
-  Future<String> audioFile({
-    required String? session,
-    required String sequence,
-    String suffix = '.aac',
-  }) async {
-    String extension = suffix;
-    if (!extension.startsWith('.')) {
-      extension = '.$extension';
-    }
-
-    final prefix = DateTime.now().millisecondsSinceEpoch.toString();
-    final fileName = '${prefix}_${session}_$sequence$extension';
-    final path = await getApplicationDocumentsDirectory()
-        .then((dir) => join(dir.path, fileName));
-    final directory = dirname(path);
-    Directory(directory).createSync(recursive: true);
-
-    return path;
-  }
-
-  @override
   Future<bool> syncAudio() async {
     try {
       final files = await dirAudioUploadContent();
@@ -174,25 +146,23 @@ class AudioSyncManager implements IAudioSyncManager {
   @override
   Future<List<Map<String, String>>> pendingUploads() async {
     final nativePending = <Map<String, String>>[];
-    if (nativeAudioEnabled) {
-      final records = await PenhasNativeAudio().recordings();
-      nativePending.addAll(records
-          .where((r) =>
-              r['status'] != 'uploaded' ||
-              ['action_required', 'waiting_retry'].contains(r['syncStatus']))
-          .map((r) => {
-                'taskId': r['id'] as String,
-                'status': ['action_required', 'waiting_retry']
-                        .contains(r['syncStatus'])
-                    ? r['syncStatus'] as String
-                    : r['status'] == 'interrupted'
-                        ? 'interrupted'
-                        : 'nativePending',
-                'reason': r['syncReason'] as String? ?? '',
-                'kind': r['kind'] as String? ?? 'audio',
-                'progress': '0',
-              }));
-    }
+    final records = await PenhasNativeAudio().recordings();
+    nativePending.addAll(records
+        .where((r) =>
+            r['status'] != 'uploaded' ||
+            ['action_required', 'waiting_retry'].contains(r['syncStatus']))
+        .map((r) => {
+              'taskId': r['id'] as String,
+              'status':
+                  ['action_required', 'waiting_retry'].contains(r['syncStatus'])
+                      ? r['syncStatus'] as String
+                      : r['status'] == 'interrupted'
+                          ? 'interrupted'
+                          : 'nativePending',
+              'reason': r['syncReason'] as String? ?? '',
+              'kind': r['kind'] as String? ?? 'audio',
+              'progress': '0',
+            }));
     try {
       final records = await FileDownloader().database.allRecords();
       return [

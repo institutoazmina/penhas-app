@@ -430,6 +430,11 @@ final class CaptureSessionTests: XCTestCase {
         try capture.fail()
         try capture.stop()
         XCTAssertEqual(try store.session(session, owner: "a").state, "failed")
+        let event = try EvidenceStore(root: root).session(session, owner: "a").events.last!
+        XCTAssertEqual(event.type, "capture_error")
+        XCTAssertEqual(event.source, "native_observation")
+        XCTAssertEqual(event.reason, "capture_failed")
+        XCTAssertEqual(event.capturedFrames, 2)
         XCTAssertEqual(try store.list(owner: "a").map { try store.read($0.id).suffix(4) }, [Data([1, 0, 2, 0])])
     }
 

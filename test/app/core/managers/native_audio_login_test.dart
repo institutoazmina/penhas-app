@@ -123,5 +123,5 @@ void main() {
     await app().saveApiToken(token: 'unprepared-account');
     expect(persisted, isNull);
     await expectLater(record(app()), throwsStateError);
-  }, skip: !nativeAudioEnabled);
+  });
 }

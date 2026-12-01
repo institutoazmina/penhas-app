@@ -8,8 +8,6 @@ import 'package:penhas/app/core/managers/location_services.dart';
 import 'package:penhas/app/core/states/location_permission_state.dart';
 import 'package:penhas/app/features/help_center/data/models/alert_model.dart';
 import 'package:penhas/app/features/help_center/data/repositories/guardian_repository.dart';
-import 'package:penhas/app/features/help_center/domain/entities/audio_record_duration_entity.dart';
-import 'package:penhas/app/features/help_center/domain/usecases/security_mode_action_feature.dart';
 import 'package:penhas/app/features/zodiac/domain/usecases/stealth_security_action.dart';
 
 class MockLocationServices extends Mock implements ILocationServices {}
@@ -17,9 +15,6 @@ class MockLocationServices extends Mock implements ILocationServices {}
 class MockAudioRecordServices extends Mock implements IAudioRecordServices {}
 
 class MockGuardianRepository extends Mock implements IGuardianRepository {}
-
-class MockSecurityModeActionFeature extends Mock
-    implements SecurityModeActionFeature {}
 
 class FakeUserLocationEntity extends Fake implements UserLocationEntity {}
 
@@ -34,7 +29,6 @@ void main() {
   late ILocationServices locationServices;
   late IAudioRecordServices audioServices;
   late IGuardianRepository guardianRepository;
-  late SecurityModeActionFeature featureToggle;
   late StealthSecurityAction stealthSecurityAction;
 
   setUpAll(() {
@@ -46,12 +40,10 @@ void main() {
     locationServices = MockLocationServices();
     audioServices = MockAudioRecordServices();
     guardianRepository = MockGuardianRepository();
-    featureToggle = MockSecurityModeActionFeature();
     stealthSecurityAction = StealthSecurityAction(
       locationService: locationServices,
       audioServices: audioServices,
       guardianRepository: guardianRepository,
-      featureToggle: featureToggle,
     );
   });
 
@@ -68,8 +60,8 @@ void main() {
     when(() => guardianRepository.alert(any())).thenAnswer(
         (_) async => right(AlertModel(title: 'title', message: 'message')));
     when(() => audioServices.start()).thenAnswer((_) async => {});
-    when(() => featureToggle.audioDuration)
-        .thenAnswer((_) async => AudioRecordDurationEntity(30, 300));
+    when(() => audioServices.onProgress)
+        .thenAnswer((_) => const Stream.empty());
   }
 
   group(StealthSecurityAction, () {
@@ -88,7 +80,7 @@ void main() {
     );
 
     test(
-      'stop() stop recording and cancel timer',
+      'stop() stops native recording',
       () async {
         // arrange
         _configureMock();

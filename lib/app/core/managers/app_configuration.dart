@@ -89,12 +89,12 @@ class AppConfiguration implements IAppConfiguration {
 
   @override
   Future<void> saveApiToken({required String? token}) async {
-    if (nativeAudioEnabled && token != await apiToken) {
+    if (token != await apiToken) {
       await PenhasNativeAudio().suspend();
       await _storage.delete(_offlineHash);
     }
     await _storage.put(_tokenKey, token);
-    if (nativeAudioEnabled && token != null && token.isNotEmpty) {
+    if (token != null && token.isNotEmpty) {
       // Prepare while login has connectivity, rather than when capture starts.
       // Inactive/restricted accounts can still log in; capture reports missing
       // preparation, and the mainboard retries after account activation.
@@ -116,9 +116,7 @@ class AppConfiguration implements IAppConfiguration {
 
   @override
   Future<void> logout() async {
-    if (nativeAudioEnabled) {
-      await PenhasNativeAudio().suspend();
-    }
+    await PenhasNativeAudio().suspend();
     await Future.wait([
       _storage.delete(_tokenKey),
       _storage.delete(_offlineHash),

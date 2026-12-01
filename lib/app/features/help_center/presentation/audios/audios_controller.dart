@@ -4,7 +4,6 @@ import 'package:background_downloader/background_downloader.dart';
 import 'package:dartz/dartz.dart';
 import 'package:mobx/mobx.dart';
 import 'package:penhas_native_audio/penhas_native_audio.dart';
-import '../../../../core/managers/native_audio_record_services.dart';
 
 import '../../../../core/entities/valid_fiel.dart';
 import '../../../../core/error/failures.dart';
@@ -114,14 +113,12 @@ abstract class _AudiosControllerBase with Store, MapFailureMessage {
   }
 
   void initUpdatesListener() {
-    if (nativeAudioEnabled) {
-      _nativeSubscription ??= PenhasNativeAudio().events.listen((event) {
-        if (['upload', 'chunkFinalized', 'signedUpload']
-            .contains(event['type'])) {
-          loadPage();
-        }
-      });
-    }
+    _nativeSubscription ??= PenhasNativeAudio().events.listen((event) {
+      if (['upload', 'chunkFinalized', 'signedUpload']
+          .contains(event['type'])) {
+        loadPage();
+      }
+    });
     // Listen via the manager's broadcast re-emit — NOT FileDownloader().updates
     // directly (that single-subscription stream is already owned by
     // AudioSyncManager; a second .listen throws and aborts initState).
@@ -161,13 +158,11 @@ extension _AudiosControllerBasePrivate on _AudiosControllerBase {
 
   Future<void> handleLoadPageError(Failure failure) async {
     final message = mapFailureMessage(failure);
-    if (nativeAudioEnabled) {
-      final pending = await _audioSyncManager.pendingUploads();
-      if (pending.isNotEmpty) {
-        currentState =
-            AudiosState.loaded(pending.map(buildPendingTile).toList(), message);
-        return;
-      }
+    final pending = await _audioSyncManager.pendingUploads();
+    if (pending.isNotEmpty) {
+      currentState =
+          AudiosState.loaded(pending.map(buildPendingTile).toList(), message);
+      return;
     }
     currentState = AudiosState.error(message);
   }
@@ -260,7 +255,6 @@ extension _AudiosControllerBasePrivate on _AudiosControllerBase {
                                   : 'Aguardando rede para enviar'),
       onPlayAudio: (_) {},
       onActionSheet: (_) async {
-        if (!nativeAudioEnabled) return;
         try {
           await PenhasNativeAudio().retry();
           await loadPage();

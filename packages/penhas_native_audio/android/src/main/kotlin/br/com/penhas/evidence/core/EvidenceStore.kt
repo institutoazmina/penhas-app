@@ -306,20 +306,7 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
         beforeWrite("finalize_metadata")
         var encrypted = record.encrypted
         if (encryptionKey != null) {
-            val bytes = encryptionKey.invoke()
-            require(bytes.size == 32) { "AES-256 requires a 32-byte key" }
-            val key = javax.crypto.spec.SecretKeySpec(bytes, "AES")
-            val nonce = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
-            val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, nonce))
-            cipher.updateAAD(associatedData(record))
-            val original = final.readBytes()
-            val sealed = "PENC1".toByteArray(Charsets.UTF_8) + nonce + cipher.doFinal(original)
-            val temp = File(directory(id), "encrypted.tmp")
-            FileOutputStream(temp).use { it.write(sealed); it.fd.sync() }
-            val destination = File(directory(id), "audio.penc")
-            check(temp.renameTo(destination))
-            check(decrypt(destination.readBytes(), record, bytes).contentEquals(original))
+            persistEncrypted(final.readBytes(), record, encryptionKey.invoke(), reuseExisting = false)
             encrypted = true
         }
         val originalHash = hash.digest().joinToString("") { "%02x".format(it) }
@@ -434,11 +421,18 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
         val original = originalFile.readBytes()
         require(java.security.MessageDigest.getInstance("SHA-256").digest(original)
             .joinToString("") { "%02x".format(it) } == record.sha256)
-        val key = provider()
+        persistEncrypted(original, record, provider(), reuseExisting = true)
+        beforeWrite("migration_metadata")
+        save(record.copy(encrypted = true))
+        beforeWrite("migration_cleanup")
+        check(originalFile.delete())
+    }
+
+    private fun persistEncrypted(original: ByteArray, record: Evidence, key: ByteArray, reuseExisting: Boolean) {
         require(key.size == 32)
         val destination = File(directory(record.id), "audio.penc")
-        if (!destination.exists()) {
-            check(!record.encrypted)
+        if (!reuseExisting || !destination.exists()) {
+            check(!reuseExisting || !record.encrypted)
             val nonce = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
             val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"),
@@ -452,10 +446,6 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
         }
         java.io.RandomAccessFile(destination, "rw").use { it.fd.sync() }
         check(decrypt(destination.readBytes(), record, key).contentEquals(original))
-        beforeWrite("migration_metadata")
-        save(record.copy(encrypted = true))
-        beforeWrite("migration_cleanup")
-        check(originalFile.delete())
     }
 
     fun recover() = synchronized(lock) {

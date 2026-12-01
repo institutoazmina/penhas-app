@@ -8,7 +8,7 @@ It does not read credential preferences or key files.
 
 ## Prepare a disposable fixture
 
-1. Install a build with `--dart-define=PENHAS_NATIVE_AUDIO=true`, sign into a
+1. Install the native-audio app build, sign into a
    disposable backend account, and grant microphone access.
 2. Create and **stop** a recording with at least one finalized segment while the
    test backend is temporarily unavailable. Keep it pending with one queued

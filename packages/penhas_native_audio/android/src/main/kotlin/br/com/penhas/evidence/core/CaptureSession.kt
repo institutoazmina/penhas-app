@@ -130,7 +130,8 @@ class CaptureSession(
         if (stopped) return
         try { finalizeSegment() }
         finally {
-            store.updateSession(session, owner, "failed", totalBytes.toLong() / 2)
+            store.updateSession(session, owner, "failed", totalBytes.toLong() / 2,
+                eventType = "capture_error", source = "native_observation", reason = "capture_failed")
             stopped = true
         }
     }

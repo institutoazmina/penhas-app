@@ -2,7 +2,7 @@ appId: ${APP_ID}
 name: Evidence export reports denied access without opening share
 ---
 # Start on Minhas gravações with a signed session whose download is not granted.
-# Build with PENHAS_NATIVE_AUDIO=true and use the authenticated fixture account.
+# Use the native-audio app build and the authenticated fixture account.
 - tapOn:
     text: "Mais opções"
     index: 0

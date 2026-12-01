@@ -25,7 +25,6 @@ platform :ios do
   desc 'Build release IPA'
   lane :build do |options|
     cmd = "flutter build ios --release --no-codesign --config-only --dart-define=PENHAS_BASE_URL=#{$api_base_url}"
-    cmd += " --dart-define=PENHAS_NATIVE_AUDIO=#{ENV['PENHAS_NATIVE_AUDIO'] == 'true'}"
     cmd += " --build-name=#{options[:version_name]}" if options[:version_name] && !options[:version_name].to_s.empty?
     cmd += " --build-number=#{options[:build_number]}" if options[:build_number]
     sh(cmd)

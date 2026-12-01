@@ -422,6 +422,11 @@ class CaptureSessionTest {
             capture.fail()
             capture.stop()
             assertEquals("failed", store.session(session, "a").state)
+            val event = EvidenceStore(root).session(session, "a").events.last()
+            assertEquals("capture_error", event.type)
+            assertEquals("native_observation", event.source)
+            assertEquals("capture_failed", event.reason)
+            assertEquals(2L, event.capturedFrames)
             assertArrayEquals(byteArrayOf(1, 0, 2, 0), store.read(store.list("a").single().id).drop(44).toByteArray())
         } finally { root.deleteRecursively() }
     }
