@@ -1,13 +1,13 @@
 package br.com.penhas.evidence.core
 
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 
 data class UploadResponse(val status: Int, val body: String, val retryAfterSeconds: Long? = null)
 
 object HttpUpload {
     fun send(endpoint: String, token: String, body: UploadBody): UploadResponse {
-        val connection = URL(endpoint).openConnection() as HttpURLConnection
+        val connection = URI(endpoint).toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
             connection.instanceFollowRedirects = false

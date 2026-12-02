@@ -10,7 +10,9 @@ public final class SyncRetryState {
     }
     private let root: URL
     private let checkpoint: () throws -> Void
-    public init(root: URL, checkpoint: @escaping () throws -> Void = {}) {
+    public init(root: URL, checkpoint: @escaping () throws -> Void = {
+        // Production checkpoints do not inject test failures.
+    }) {
         self.root = root; self.checkpoint = checkpoint
     }
     private var file: URL { root.appendingPathComponent("sync-state.json") }
@@ -42,8 +44,15 @@ public final class SyncRetryState {
         state.attempts = min(10, state.attempts + 1)
         let blocked = (200...299).contains(status) || [400, 401, 403, 404, 409, 413, 422].contains(status)
         state.status = blocked ? "action_required" : "waiting_retry"
-        state.reason = [401, 403].contains(status) ? "credentials" :
-            (200...299).contains(status) ? "invalid_receipt" : blocked ? "http_error" : "transport"
+        if [401, 403].contains(status) {
+            state.reason = "credentials"
+        } else if (200...299).contains(status) {
+            state.reason = "invalid_receipt"
+        } else if blocked {
+            state.reason = "http_error"
+        } else {
+            state.reason = "transport"
+        }
         let requested = retryAfterSeconds.flatMap { $0.isFinite ? min(86400, max(0, $0)) : nil } ?? 0
         state.nextRetryAtMs = blocked ? 0 : nowMs + max(
             min(21600000, pow(2, Double(state.attempts)) * 30000),

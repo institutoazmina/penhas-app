@@ -6,6 +6,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SignedStagingTest {
+    @Test fun failedDeliveryCleanupIsReportedAndRetainsOriginalAndRetryState() {
+        val root = Files.createTempDirectory("signed-cleanup-failure").toFile()
+        try {
+            val original = File(root, "audio.penc").apply { writeText("retained-original") }
+            val journal = br.com.penhas.evidence.core.SignedJournal(File(root, "chain"),
+                ByteArray(65), "owner", sign = { byteArrayOf() })
+            val delivery = br.com.penhas.evidence.core.SignedDelivery(EvidenceStore(root), journal,
+                UUID.randomUUID().toString())
+            // A nonempty directory deterministically makes File.delete fail, even as root.
+            assertTrue(delivery.file.mkdir())
+            File(delivery.file, "retained").writeText("blocked")
+            val error = assertThrows(IllegalStateException::class.java) { delivery.receive(503, "{}") }
+            assertEquals("Cannot remove signed upload staging", error.message)
+            assertEquals("waiting_retry", delivery.retryState.snapshot()["status"])
+            assertEquals("retained-original", original.readText())
+            assertEquals("blocked", File(delivery.file, "retained").readText())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun logoutAndLostCompletionReconcileOnlyUnownedStaging() {
         val root = Files.createTempDirectory("signed-staging").toFile()
         try {

@@ -81,7 +81,8 @@ final class CaptureSessionTests: XCTestCase {
                                             sampleRate: 8000, chunkSeconds: 5, maxSeconds: 10)
             try capture.append(Data(repeating: 1, count: 80002))
             let records = try store.list(owner: "a")
-            let good = records[0], bad = records[1]
+            let good = records[0]
+            let bad = records[1]
             enabled = true
             XCTAssertThrowsError(try capture.stop(), failure)
             XCTAssertEqual(try capture.snapshot().state, "failed")
@@ -116,7 +117,8 @@ final class CaptureSessionTests: XCTestCase {
                                         sampleRate: 8000, chunkSeconds: 5, maxSeconds: 10)
         try capture.append(Data(repeating: 1, count: 80002))
         let records = try store.list(owner: "a")
-        let good = records[0], bad = records[1]
+        let good = records[0]
+        let bad = records[1]
         part = root.appendingPathComponent("\(bad.id)/capture.part")
         XCTAssertThrowsError(try capture.append(Data([99, 0, 99, 0])))
         XCTAssertThrowsError(try store.finish(bad.id))
@@ -213,7 +215,7 @@ final class CaptureSessionTests: XCTestCase {
         var monotonic = 10.0
         let capture = try CaptureSession(store: EvidenceStore(root: root), owner: "a", session: UUID().uuidString,
                                         sampleRate: 8000, chunkSeconds: 5, maxSeconds: 10,
-                                        wallClock: { wall }, monotonicClock: { monotonic })
+                                        clocks: .init(wall: { wall }, monotonic: { monotonic }))
         try capture.append(Data(repeating: 1, count: 8000))
         wall -= 3600; monotonic += 0.5
         try capture.append(Data(repeating: 2, count: 8000))

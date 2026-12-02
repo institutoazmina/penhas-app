@@ -28,16 +28,26 @@ public final class CaptureSession {
         return value
     }
 
+    public struct Clocks {
+        let wall: () -> Double
+        let monotonic: () -> Double
+
+        public init(wall: @escaping () -> Double = { Date().timeIntervalSince1970 },
+                    monotonic: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) {
+            self.wall = wall
+            self.monotonic = monotonic
+        }
+    }
+
     public init(store: EvidenceStore, owner: String, session: String, sampleRate: Int,
                 chunkSeconds: Int, maxSeconds: Int,
-                wallClock: @escaping () -> Double = { Date().timeIntervalSince1970 },
-                monotonicClock: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }) throws {
+                clocks: Clocks = Clocks()) throws {
         guard (1...120).contains(chunkSeconds), maxSeconds > 0, maxSeconds <= 3600,
               (maxSeconds + chunkSeconds - 1) / chunkSeconds <= 1000,
               (8000...192000).contains(sampleRate), UUID(uuidString: session) != nil else { throw StoreError.invalid }
         self.store = store; self.owner = owner; self.session = session; self.rate = sampleRate
-        self.wallClock = wallClock; self.monotonicClock = monotonicClock
-        lastWall = wallClock(); lastMonotonic = monotonicClock()
+        self.wallClock = clocks.wall; self.monotonicClock = clocks.monotonic
+        lastWall = clocks.wall(); lastMonotonic = clocks.monotonic()
         chunkBytes = sampleRate * 2 * chunkSeconds; maxBytes = sampleRate * 2 * maxSeconds
         try store.beginSession(session, owner: owner, sampleRate: sampleRate)
     }
@@ -45,7 +55,8 @@ public final class CaptureSession {
     public func append(_ pcm: Data) throws {
         guard !stopped, !interrupted else { return }
         guard pcm.count % 2 == 0 else { throw StoreError.invalid }
-        let wall = wallClock(), monotonic = monotonicClock()
+        let wall = wallClock()
+        let monotonic = monotonicClock()
         let elapsed = monotonic - lastMonotonic
         if elapsed < 0 || abs((wall - lastWall) - elapsed) > 2 {
             try updateSession(session, owner: owner, state: try snapshot().state, capturedFrames: totalBytes / 2,

@@ -4,7 +4,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <application>
+    <!-- The host network security config retains flavor-specific development exceptions. -->
+    <application android:allowBackup="false" android:usesCleartextTraffic="false">
         <service android:name=".RecordingService" android:exported="false"
             android:stopWithTask="false" android:foregroundServiceType="microphone" />
     </application>

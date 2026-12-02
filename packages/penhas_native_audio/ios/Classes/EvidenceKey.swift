@@ -33,6 +33,8 @@ enum EvidenceKey {
             key = Data(bytes)
             var attributes = query
             attributes[kSecValueData as String] = key
+            // Unattended locked-device recording needs access after first unlock;
+            // see integration/SECURITY_REVIEW.md for the S6288 review.
             attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             guard SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess else { throw StoreError.invalid }
         }

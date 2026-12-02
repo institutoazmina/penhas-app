@@ -9,10 +9,7 @@ final class BackgroundUploader: NSObject, URLSessionDataDelegate, URLSessionTask
     private var responses: [Int: Data] = [:]
     private var eventsFinished = false
     private lazy var scheduler = TaskInventoryScheduler(inventory: { [weak self] callback in
-        guard let self else { return }
-        self.session.getAllTasks { tasks in
-            self.queue.async { callback(Set(tasks.compactMap(\.taskDescription))) }
-        }
+        self?.requestInventory(callback)
     }, apply: { [weak self] active in
         self?.reconcileInventory(active) ?? []
     })
@@ -45,6 +42,12 @@ final class BackgroundUploader: NSObject, URLSessionDataDelegate, URLSessionTask
     }
     func reconcile() {
         scheduler.request()
+    }
+    private func requestInventory(_ callback: @escaping (Set<String>) -> Void) {
+        session.getAllTasks { tasks in
+            let active = Set(tasks.compactMap(\.taskDescription))
+            self.queue.async { callback(active) }
+        }
     }
     private func reconcileInventory(_ active: Set<String>) -> Set<String> {
         defer { finishBackgroundEventsIfReady() }
@@ -126,13 +129,13 @@ final class BackgroundUploader: NSObject, URLSessionDataDelegate, URLSessionTask
         }
         reconcile()
     }
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    func urlSession(_ _: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         queue.async {
             let existing = self.responses[dataTask.taskIdentifier] ?? Data()
             self.responses[dataTask.taskIdentifier] = existing + data.prefix(max(0, 65536 - existing.count))
         }
     }
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    func urlSession(_ _: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         #if DEBUG
         NSLog("PenhasEvidence upload completion status=%ld error=%ld",
               (task.response as? HTTPURLResponse)?.statusCode ?? 0,
@@ -218,7 +221,7 @@ final class BackgroundUploader: NSObject, URLSessionDataDelegate, URLSessionTask
             } catch { self.event(["type": "uploadError", "message": error.localizedDescription]) }
         }
     }
-    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    func urlSessionDidFinishEvents(forBackgroundURLSession _: URLSession) {
         #if DEBUG
         NSLog("PenhasEvidence background URLSession events finished")
         #endif
@@ -234,8 +237,8 @@ final class BackgroundUploader: NSObject, URLSessionDataDelegate, URLSessionTask
         completion = nil
         DispatchQueue.main.async { callback?() }
     }
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    func urlSession(_ _: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
+                    newRequest _: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
     }
 }

@@ -34,74 +34,89 @@ open class UploadWorker @JvmOverloads constructor(
             if (!activeUploads.add(id)) return Result.retry()
         }
         return try {
-            val config = credentials(applicationContext) ?: return Result.success()
-            if (id.startsWith("signed:")) {
-                val session = id.removePrefix("signed:")
-                val owner = config.getString("owner")
-                if (store.sessions(owner).none { it.id == session }) return Result.success()
-                val delivery = store.delivery(owner, session) ?: return Result.failure()
-                val state = delivery.retryState.snapshot()
-                if (state["status"] == "action_required") return Result.failure()
-                if ((state["nextRetryAtMs"] as Long) > System.currentTimeMillis()) return Result.retry()
-                try {
-                    while (true) {
-                        val current = credentials(applicationContext)
-                        if (isStopped || current == null || current.optString("owner") != owner ||
-                            current.optString("endpoint") != config.getString("endpoint")) return Result.success()
-                        val upload = delivery.prepare(current.getString("endpoint")) ?: return Result.success()
-                        val response = send(upload.endpoint, current.getString("token"), UploadBody(upload.file, upload.contentType))
-                        delivery.receive(response.status, response.body, response.retryAfterSeconds)
-                        NativeRuntime.emit(mapOf("type" to "signedUpload", "session" to session, "status" to "confirmed"))
+            try {
+                val config = credentials(applicationContext) ?: return Result.success()
+                when {
+                    id.startsWith(SIGNED_PREFIX) -> uploadSigned(store, id.removePrefix(SIGNED_PREFIX), config)
+                    id.startsWith("audit:") -> uploadAudit(store, id, config)
+                    else -> uploadAudio(store, id, config)
+                }
+            } finally {
+                synchronized(stagingLock) {
+                    try { if (!id.startsWith(SIGNED_PREFIX)) store.clearStaging(id) } finally {
+                        activeUploads.remove(id)
+                        store.cleanupStaging(activeUploads.toSet())
                     }
-                } catch (error: Exception) {
-                    val current = delivery.retryState.snapshot()
-                    if (current["status"] != "action_required" &&
-                        (current["nextRetryAtMs"] as Long) <= System.currentTimeMillis()) delivery.retryState.failure(0)
-                    return if (delivery.retryState.snapshot()["status"] == "action_required") Result.failure() else Result.retry()
-                } finally {
-                    delivery.file.delete()
-                    NativeRuntime.emit(mapOf("type" to "signedUpload", "session" to session))
                 }
             }
-            if (id.startsWith("audit:")) {
-                val upload = store.pendingAudit(config.getString("owner"))
-                    .firstOrNull { "audit:${it.event.id}" == id } ?: return Result.success()
-                val file = File(store.root, "$id.body")
-                java.io.FileOutputStream(file).use { it.write(upload.data); it.fd.sync() }
-                val response = send(upload.endpoint(config.getString("endpoint")),
-                    config.getString("token"), UploadBody(file, "application/json"))
-                store.receiveAudit(upload, response.status, response.body)
-                val pending = store.pendingAudit(config.getString("owner")).any { it.event.id == upload.event.id }
-                NativeRuntime.emit(mapOf("type" to "auditUpload", "id" to upload.event.id,
-                    "status" to if (pending) "pending" else "confirmed", "httpStatus" to response.status))
-                return if (!pending) { file.delete(); Result.success() }
-                    else if (response.status in listOf(400, 401, 403, 404, 409, 413, 422)) Result.failure()
-                    else Result.retry()
-            }
-            val record = store.evidence(id)
-            if (record.owner != config.getString("owner") || record.status != "pending") return Result.success()
-            val body = UploadBody.prepare(store, id, record.owner)
-                val response = send(config.getString("endpoint"), config.getString("token"), body)
-                val status = response.status
-                store.receiveUpload(id, status, response.body)
-                NativeRuntime.emit(mapOf("type" to "upload", "id" to id, "status" to store.evidence(id).status, "httpStatus" to status))
-                if (store.evidence(id).status == "uploaded") {
-                    body.file.delete() // Only the disposable multipart envelope, never audio.wav.
-                    Result.success()
-                } else if (status in listOf(400, 401, 403, 404, 413, 422)) Result.failure()
-                else Result.retry()
         } catch (_: Exception) { Result.retry() }
-        finally {
-            synchronized(stagingLock) {
-                try { if (!id.startsWith("signed:")) store.clearStaging(id) } finally {
-                    activeUploads.remove(id)
-                    store.cleanupStaging(activeUploads.toSet())
-                }
-            }
+    }
+
+    private fun uploadSigned(store: EvidenceStore, session: String, config: JSONObject): Result {
+        val owner = config.getString("owner")
+        if (store.sessions(owner).none { it.id == session }) return Result.success()
+        val delivery = store.delivery(owner, session) ?: return Result.failure()
+        val state = delivery.retryState.snapshot()
+        if (state["status"] == "action_required") return Result.failure()
+        if ((state["nextRetryAtMs"] as Long) > System.currentTimeMillis()) return Result.retry()
+        try {
+            return sendSigned(delivery, session, owner, config)
+        } catch (_: Exception) {
+            val current = delivery.retryState.snapshot()
+            if (current["status"] != "action_required" &&
+                (current["nextRetryAtMs"] as Long) <= System.currentTimeMillis()) delivery.retryState.failure(0)
+            return if (delivery.retryState.snapshot()["status"] == "action_required") Result.failure() else Result.retry()
+        } finally {
+            check(!delivery.file.exists() || delivery.file.delete()) { "Cannot remove signed upload staging" }
+            NativeRuntime.emit(mapOf("type" to "signedUpload", "session" to session))
         }
     }
 
+    private fun sendSigned(delivery: SignedDelivery, session: String, owner: String, config: JSONObject): Result {
+        while (true) {
+            val current = credentials(applicationContext)
+            if (isStopped || current == null || current.optString("owner") != owner ||
+                current.optString("endpoint") != config.getString("endpoint")) return Result.success()
+            val upload = delivery.prepare(current.getString("endpoint")) ?: return Result.success()
+            val response = send(upload.endpoint, current.getString("token"), UploadBody(upload.file, upload.contentType))
+            delivery.receive(response.status, response.body, response.retryAfterSeconds)
+            NativeRuntime.emit(mapOf("type" to "signedUpload", "session" to session, "status" to "confirmed"))
+        }
+    }
+
+    private fun uploadAudit(store: EvidenceStore, id: String, config: JSONObject): Result {
+        val upload = store.pendingAudit(config.getString("owner"))
+            .firstOrNull { "audit:${it.event.id}" == id } ?: return Result.success()
+        val file = File(store.root, "$id.body")
+        java.io.FileOutputStream(file).use { it.write(upload.data); it.fd.sync() }
+        val response = send(upload.endpoint(config.getString("endpoint")),
+            config.getString("token"), UploadBody(file, "application/json"))
+        store.receiveAudit(upload, response.status, response.body)
+        val pending = store.pendingAudit(config.getString("owner")).any { it.event.id == upload.event.id }
+        NativeRuntime.emit(mapOf("type" to "auditUpload", "id" to upload.event.id,
+            "status" to if (pending) "pending" else "confirmed", "httpStatus" to response.status))
+        return if (!pending) { store.clearStaging(id); Result.success() }
+            else if (response.status in listOf(400, 401, 403, 404, 409, 413, 422)) Result.failure()
+            else Result.retry()
+    }
+
+    private fun uploadAudio(store: EvidenceStore, id: String, config: JSONObject): Result {
+        val record = store.evidence(id)
+        if (record.owner != config.getString("owner") || record.status != "pending") return Result.success()
+        val body = UploadBody.prepare(store, id, record.owner)
+        val response = send(config.getString("endpoint"), config.getString("token"), body)
+        val status = response.status
+        store.receiveUpload(id, status, response.body)
+        NativeRuntime.emit(mapOf("type" to "upload", "id" to id, "status" to store.evidence(id).status, "httpStatus" to status))
+        return if (store.evidence(id).status == "uploaded") {
+            store.clearStaging(id) // Only the disposable multipart envelope, never audio.wav.
+            Result.success()
+        } else if (status in listOf(400, 401, 403, 404, 413, 422)) Result.failure()
+        else Result.retry()
+    }
+
     companion object {
+        private const val SIGNED_PREFIX = "signed:"
         private val stagingLock = Any()
         private val activeUploads = mutableSetOf<String>()
         fun cleanupOrphanStaging(context: Context) = synchronized(stagingLock) {

@@ -18,6 +18,16 @@ public struct Evidence: Codable {
 /// A single process owns this store. Callers serialize operations on one queue.
 /// Original audio is never deleted, including after a server receipt.
 public final class EvidenceStore {
+    public struct Versions {
+        let app: String
+        let os: String
+
+        public init(app: String = "unknown", os: String = "unknown") {
+            self.app = app
+            self.os = os
+        }
+    }
+
     public let root: URL
     let beforeWrite: (String) throws -> Void
     private static let processClockIdentity = UUID().uuidString
@@ -39,12 +49,14 @@ public final class EvidenceStore {
             guard try encryptionKey().count == 32 else { throw StoreError.invalid }
         }
     }
-    public init(root: URL, beforeWrite: @escaping (String) throws -> Void = { _ in },
+    public init(root: URL, beforeWrite: @escaping (String) throws -> Void = { _ in
+                    // Production writes do not inject test failures.
+                },
                 clockIdentity: String? = nil,
                 monotonicNow: (() -> UInt64)? = nil,
                 encryptionKey: (() throws -> Data)? = nil,
                 signedJournal: ((String, String) throws -> SignedJournal)? = nil,
-                appVersion: String = "unknown", osVersion: String = "unknown") throws {
+                versions: Versions = Versions()) throws {
         self.root = root
         self.beforeWrite = beforeWrite
         self.clockIdentity = clockIdentity ?? Self.processClockIdentity
@@ -52,7 +64,7 @@ public final class EvidenceStore {
         self.monotonicNow = monotonicNow ?? { DispatchTime.now().uptimeNanoseconds - origin }
         self.encryptionKey = encryptionKey
         self.signedJournal = signedJournal
-        self.appVersion = appVersion; self.osVersion = osVersion
+        self.appVersion = versions.app; self.osVersion = versions.os
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 

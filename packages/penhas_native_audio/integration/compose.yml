@@ -11,7 +11,7 @@ services:
     environment:
       POSTGRES_DB: penhas_audio_poc
       POSTGRES_USER: penhas
-      POSTGRES_PASSWORD: penhas
+      POSTGRES_PASSWORD: ${PENHAS_POC_POSTGRES_PASSWORD:?Set PENHAS_POC_POSTGRES_PASSWORD for the local integration database}
       POSTGRES_HOST: db
       POSTGRES_PORT: 5432
       IS_TEST: 1
@@ -33,7 +33,7 @@ services:
     environment:
       POSTGRES_DB: penhas_audio_poc
       POSTGRES_USER: penhas
-      POSTGRES_PASSWORD: penhas
+      POSTGRES_PASSWORD: ${PENHAS_POC_POSTGRES_PASSWORD:?Set PENHAS_POC_POSTGRES_PASSWORD for the local integration database}
     ports: ["127.0.0.1:15432:5432"]
     volumes:
       - ${PENHAS_BACKEND_DIR:-../../../../penhas-backend-py}/docker/initdb:/docker-entrypoint-initdb.d:ro

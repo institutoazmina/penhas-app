@@ -47,49 +47,56 @@ class SignedRecordsTest {
 
     @Test fun captureCommitsSegmentAndPauseAndStopsOnSigningFailure() {
         for (failure in listOf("none", "start", "segment", "pause")) {
-            val root = java.nio.file.Files.createTempDirectory("signed-capture").toFile()
-            try {
-                val key = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-                val point = (key.public as ECPublicKey).w
-                fun coordinate(n: BigInteger) = n.toByteArray().let { if (it.size >= 32) it.takeLast(32).toByteArray() else ByteArray(32-it.size) + it }
-                val publicKey = byteArrayOf(4) + coordinate(point.affineX) + coordinate(point.affineY)
-                val journal = SignedJournal(java.io.File(root, "chain"), publicKey, "a", sign = {
-                    val type = org.json.JSONObject(it.toString(Charsets.UTF_8)).getString("type")
-                    if (type == failure || (failure == "segment" && type != "start")) throw java.io.IOException("Signing unavailable")
-                    Signature.getInstance("SHA256withECDSA").run { initSign(key.private); update(it); sign() }
-                })
-                val store = EvidenceStore(root, signedJournal = { _, _ -> journal })
-                if (failure == "start") {
-                    val session = java.util.UUID.randomUUID().toString()
-                    assertThrows(Exception::class.java) { CaptureSession(store, "a", session, 8000, 5, 10) }
-                    assertTrue(journal.records().isEmpty())
-                    assertTrue(store.list("a").isEmpty())
-                    store.recover()
-                    assertEquals("needs_user_action", store.session(session, "a").state)
-                    continue
-                }
-                val capture = CaptureSession(store, "a", java.util.UUID.randomUUID().toString(), 8000, 5, 10)
-                capture.append(byteArrayOf(1, 0, 2, 0))
-                if (failure != "none") {
-                    assertThrows(Exception::class.java) { capture.pause() }
-                    assertEquals("failed", capture.snapshot().state)
-                    assertTrue(capture.stopped)
-                    assertEquals(if (failure == "segment") 1 else 2, journal.records().size)
-                    val record = store.list("a").single()
-                    if (failure == "segment") assertNotEquals("pending", record.status)
-                    assertArrayEquals(byteArrayOf(1, 0, 2, 0), store.read(record.id).drop(44).toByteArray())
-                } else {
-                    capture.pause()
-                    assertEquals(listOf("start", "segment", "pause"), journal.records().map {
-                        org.json.JSONObject(it.payload.toString(Charsets.UTF_8)).getString("type")
-                    })
-                    val fields = journal.records().map { org.json.JSONObject(String(it.payload)) }
-                    assertNotEquals("unknown", fields[0].getString("clock_identity"))
-                    assertTrue(fields[1].getLong("monotonic_ns") > fields[0].getLong("monotonic_ns"))
-                    assertEquals("paused", capture.snapshot().state)
-                }
-            } finally { root.deleteRecursively() }
+            verifyCaptureSigningFailure(failure)
         }
+    }
+
+    private fun verifyCaptureSigningFailure(failure: String) {
+        val root = java.nio.file.Files.createTempDirectory("signed-capture").toFile()
+        try {
+            val key = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+            val point = (key.public as ECPublicKey).w
+            val publicKey = byteArrayOf(4) + coordinate(point.affineX) + coordinate(point.affineY)
+            val journal = SignedJournal(java.io.File(root, "chain"), publicKey, "a", sign = {
+                val type = org.json.JSONObject(it.toString(Charsets.UTF_8)).getString("type")
+                if (type == failure || (failure == "segment" && type != "start")) throw java.io.IOException("Signing unavailable")
+                Signature.getInstance("SHA256withECDSA").run { initSign(key.private); update(it); sign() }
+            })
+            val store = EvidenceStore(root, signedJournal = { _, _ -> journal })
+            if (failure == "start") {
+                val session = java.util.UUID.randomUUID().toString()
+                assertThrows(Exception::class.java) { CaptureSession(store, "a", session, 8000, 5, 10) }
+                assertTrue(journal.records().isEmpty())
+                assertTrue(store.list("a").isEmpty())
+                store.recover()
+                assertEquals("needs_user_action", store.session(session, "a").state)
+                return
+            }
+            val capture = CaptureSession(store, "a", java.util.UUID.randomUUID().toString(), 8000, 5, 10)
+            capture.append(byteArrayOf(1, 0, 2, 0))
+            if (failure != "none") {
+                assertThrows(Exception::class.java) { capture.pause() }
+                assertEquals("failed", capture.snapshot().state)
+                assertTrue(capture.stopped)
+                assertEquals(if (failure == "segment") 1 else 2, journal.records().size)
+                val record = store.list("a").single()
+                if (failure == "segment") assertNotEquals("pending", record.status)
+                assertArrayEquals(byteArrayOf(1, 0, 2, 0), store.read(record.id).drop(44).toByteArray())
+            } else {
+                capture.pause()
+                assertEquals(listOf("start", "segment", "pause"), journal.records().map {
+                    org.json.JSONObject(it.payload.toString(Charsets.UTF_8)).getString("type")
+                })
+                val fields = journal.records().map { org.json.JSONObject(String(it.payload)) }
+                assertNotEquals("unknown", fields[0].getString("clock_identity"))
+                assertTrue(fields[1].getLong("monotonic_ns") > fields[0].getLong("monotonic_ns"))
+                assertEquals("paused", capture.snapshot().state)
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    private fun coordinate(n: BigInteger) = n.toByteArray().let {
+        if (it.size >= 32) it.takeLast(32).toByteArray() else ByteArray(32 - it.size) + it
     }
 
     @Test fun completeManifestAndDurableChainCommit() {

@@ -272,3 +272,36 @@ necessário validar a implantação antes da distribuição.
 
 Manifesto de hashes dos builds:
 `$TMPDIR/opencode/remove-oidc-builds.json`.
+
+## Revisão da PR upstream #536
+
+A integração com a `main` upstream preserva a recuperação de AACs antigos
+(fila serializada, autenticação e limpeza somente após conclusão), sem voltar
+a criar gravações pelo gravador legado. O pipeline de distribuição consolidado
+do upstream substitui os workflows antigos.
+
+Validações locais da reconciliação:
+
+- Flutter: **1.024 testes passaram, 35 ignorados**; analyzer completo sem issues.
+- Geração limpa de código: nenhuma alteração nos arquivos gerados.
+- Workflows: `actionlint` passou; Fastfile Android com sintaxe Ruby válida.
+- Swift: **48 testes passaram, 2 integrações ignoradas**; fontes iOS verificadas
+  pelo compilador, incluindo o plugin Flutter.
+- Harness Python: **16 testes passaram**, incluindo rejeição de caminhos e
+  requisições inválidas e bloqueio das rotas `/records` e `/records/upload`.
+- Kotlin: **46 testes de núcleo passaram, 2 integrações ignoradas**, além de
+  **4 testes Android de worker/agendamento**; compilação debug/release do plugin passou
+  com os lockfiles de dependências.
+
+O uso de Keychain após o primeiro desbloqueio está justificado em
+`packages/penhas_native_audio/integration/SECURITY_REVIEW.md`. O HTTP restrito
+ao loopback do harness está justificado em `e2e/android/README.md`. Esses
+alertas permanecem sujeitos à revisão no Sonar; não foram suprimidos.
+As rotas fixas do protocolo e a URL de fixture offline (S1075) também estão
+justificadas no documento de revisão, em vez de torná-las configuráveis
+independentemente do contrato do backend.
+
+A revisão independente encontrou uma exceção de limpeza no `finally` do
+worker que substituía o resultado de retry. Uma regressão reproduziu a falha;
+o worker agora libera sua reserva e devolve retry mesmo quando a remoção
+continua falhando, preservando evidências e permitindo envio posterior.

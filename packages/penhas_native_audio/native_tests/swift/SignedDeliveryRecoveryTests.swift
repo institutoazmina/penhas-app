@@ -3,6 +3,9 @@ import CryptoKit
 @testable import PenhasEvidence
 
 final class SignedDeliveryRecoveryTests: XCTestCase {
+    // Offline fixture: prepare writes a request body but never connects to this host.
+    private static let endpoint = "https://example.test/me/audios"
+
     func testAuditOnlyQueueSurvivesRelaunchUntilReceiptConfirmation() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -74,12 +77,23 @@ final class SignedDeliveryRecoveryTests: XCTestCase {
             let body = try JSONSerialization.data(withJSONObject: receipt)
             let original = try store.read(id)
             fail = true
-            let status = ["offline", "disk_busy"].contains(failure) ? 503 : failure == "expired_credentials" ? 401 : failure == "legacy_expired_credentials" ? 400 : 200
+            let status: Int
+            switch failure {
+            case "offline", "disk_busy": status = 503
+            case "expired_credentials": status = 401
+            case "legacy_expired_credentials": status = 400
+            default: status = 200
+            }
+            let responseBody: Data
+            switch failure {
+            case "invalid_receipt": responseBody = Data("{}".utf8)
+            case "disk_busy": responseBody = Data("{\"error\":\"upload_disk_busy\"}".utf8)
+            case "legacy_expired_credentials": responseBody = Data("{\"error\":\"expired_jwt\"}".utf8)
+            default: responseBody = body
+            }
             let earliestRetry = Date().timeIntervalSince1970 * 1000 + 900000
             XCTAssertThrowsError(try delivery.receive(status: status,
-                body: failure == "invalid_receipt" ? Data("{}".utf8) :
-                    failure == "disk_busy" ? Data("{\"error\":\"upload_disk_busy\"}".utf8) :
-                    failure == "legacy_expired_credentials" ? Data("{\"error\":\"expired_jwt\"}".utf8) : body,
+                body: responseBody,
                 retryAfterSeconds: failure == "disk_busy" ? 900 : nil))
             if failure.contains("expired_credentials") {
                 XCTAssertEqual(try delivery.retryState.snapshot()["reason"] as? String, "credentials")
@@ -93,7 +107,7 @@ final class SignedDeliveryRecoveryTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(state["nextRetryAtMs"] as! Double, earliestRetry)
                 XCTAssertEqual(try store.read(id), original)
             }
-            let retry = try XCTUnwrap(reopened.prepare(endpoint: "https://example.test/me/audios"))
+            let retry = try XCTUnwrap(reopened.prepare(endpoint: Self.endpoint))
             XCTAssertTrue(retry.contentType.hasPrefix("multipart/form-data; boundary="))
             let bytes = try Data(contentsOf: retry.file)
             let headerEnd = try XCTUnwrap(bytes.range(of: Data("\r\n\r\n".utf8))).upperBound

@@ -43,6 +43,25 @@ class CaptureSession(
     fun append(pcm: ByteArray) {
         if (stopped || interrupted) return
         require(pcm.size % 2 == 0)
+        observeClock()
+        var offset = 0
+        while (offset < pcm.size && totalBytes < maxBytes) {
+            if (current == null) {
+                current = store.begin(owner, session, ++sequence, sampleRate)
+                segmentBytes = 0
+            }
+            val count = minOf(pcm.size - offset, chunkBytes - segmentBytes, maxBytes - totalBytes)
+            appendSegment(pcm.copyOfRange(offset, offset + count))
+            offset += count; totalBytes += count; segmentBytes += count
+            updateSession(session, owner, "recording", totalBytes.toLong() / 2,
+                eventType = if (resuming) "resume" else null, source = "os_callback")
+            resuming = false
+            if (segmentBytes == chunkBytes) finalizeSegment()
+        }
+        if (totalBytes == maxBytes) stop()
+    }
+
+    private fun observeClock() {
         val wall = wallClock()
         val monotonic = monotonicClock()
         val elapsed = monotonic - lastMonotonic
@@ -52,36 +71,18 @@ class CaptureSession(
                 reason = if (elapsed < 0) "monotonic_clock_discontinuity" else "wall_clock_discontinuity")
         }
         lastWall = wall; lastMonotonic = monotonic
-        var offset = 0
-        while (offset < pcm.size && totalBytes < maxBytes) {
-            if (current == null) {
-                current = store.begin(owner, session, ++sequence, sampleRate)
-                segmentBytes = 0
-            }
-            val count = minOf(pcm.size - offset, chunkBytes - segmentBytes, maxBytes - totalBytes)
-            try {
-                store.append(current!!, pcm.copyOfRange(offset, offset + count))
-            } catch (error: Exception) {
-                stopped = true
-                try { finalizeSegment() } catch (_: Exception) { /* Preserve partial audio for recovery. */ }
-                updateSession(session, owner, "failed", totalBytes.toLong() / 2,
-                    eventType = "capture_error", source = "native_observation", reason = "storage_write_failed")
-                throw error
-            }
-            offset += count; totalBytes += count; segmentBytes += count
-            try {
-                updateSession(session, owner, "recording", totalBytes.toLong() / 2,
-                    eventType = if (resuming) "resume" else null, source = "os_callback")
-            } catch (error: Exception) {
-                // Preserve durable audio for recovery when its checkpoint cannot be saved.
-                stopped = true
-                checkpointFailed = true
-                throw error
-            }
-            resuming = false
-            if (segmentBytes == chunkBytes) finalizeSegment()
+    }
+
+    private fun appendSegment(pcm: ByteArray) {
+        try {
+            store.append(current!!, pcm)
+        } catch (error: Exception) {
+            stopped = true
+            try { finalizeSegment() } catch (_: Exception) { /* Preserve partial audio for recovery. */ }
+            updateSession(session, owner, "failed", totalBytes.toLong() / 2,
+                eventType = "capture_error", source = "native_observation", reason = "storage_write_failed")
+            throw error
         }
-        if (totalBytes == maxBytes) stop()
     }
     fun interrupt(reason: String) {
         if (stopped || interrupted) return

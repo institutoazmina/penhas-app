@@ -10,7 +10,7 @@ final class BackendIntegrationTests: XCTestCase {
         }
         let token = try String(contentsOfFile: tokenFile).trimmingCharacters(in: .whitespacesAndNewlines)
         var identityURL = URLComponents(string: endpoint)!
-        identityURL.path = "/me/audio-capture/v1/identity"
+        identityURL.path = AudioCaptureRoutes.identity
         var request = URLRequest(url: identityURL.url!)
         request.setValue(token, forHTTPHeaderField: "X-Api-Key")
         let (identity, _) = try await URLSession.shared.data(for: request)

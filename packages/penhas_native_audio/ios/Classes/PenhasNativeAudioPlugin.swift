@@ -12,7 +12,7 @@ public class PenhasNativeAudioPlugin: NSObject, FlutterPlugin, FlutterStreamHand
         NativeAudio.shared.handleBackground(completion: completion)
         return true
     }
-    public func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
+    public func onListen(withArguments _: Any?, eventSink events: @escaping FlutterEventSink) -> FlutterError? {
         NativeAudio.shared.listener = { events($0) }
         NativeAudio.shared.queue.async {
             do {
@@ -24,7 +24,7 @@ public class PenhasNativeAudioPlugin: NSObject, FlutterPlugin, FlutterStreamHand
         }
         return nil
     }
-    public func onCancel(withArguments arguments: Any?) -> FlutterError? { NativeAudio.shared.listener = nil; return nil }
+    public func onCancel(withArguments _: Any?) -> FlutterError? { NativeAudio.shared.listener = nil; return nil }
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         let audio = NativeAudio.shared
         let args = call.arguments as? [String: Any] ?? [:]

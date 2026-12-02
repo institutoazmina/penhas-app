@@ -62,6 +62,9 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
             .put("source", source).put("reason", reason).put("clock_identity", clockIdentity).put("monotonic_ns", monotonicNow())
             .put("app_version", appVersion).put("os_version", osVersion)
     companion object {
+        private const val CAPTURE_PART = "capture.part"
+        private const val FINALIZATION_MARKER = "finalization-in-progress"
+        private const val AUDIT_PREFIX = "audit:"
         private val lock = Any()
         private val processClockIdentity = UUID.randomUUID().toString()
         private val processClockOrigin = System.nanoTime()
@@ -188,7 +191,7 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
         val events = if (eventType == null) previous.events else previous.events + SessionEvent(
             UUID.randomUUID().toString(), previous.events.size + 1, eventType, source, reason,
             now, monotonic, capturedFrames,
-            if (eventType in listOf("interruption_begin", "pause", "recovery")) previous.updatedAt else null)
+            audioEndAt(eventType, previous))
         if (eventType != null && signedJournal != null) {
             val event = events.last()
             val fields = manifestFields(id, eventType, now, source, reason)
@@ -212,6 +215,9 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
             check(transition.delete())
         }
     }
+
+    private fun audioEndAt(eventType: String?, previous: SessionState): String? =
+        if (eventType in listOf("interruption_begin", "pause", "recovery")) previous.updatedAt else null
 
     private fun timestamp() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
         .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
@@ -251,13 +257,13 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
         check(directory(id).mkdirs())
         val time = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         save(Evidence(id, owner, session, sequence, sampleRate, time.format(Date()), "recording"))
-        FileOutputStream(File(directory(id), "capture.part")).use { it.write(header(0, sampleRate)); it.fd.sync() }
+        FileOutputStream(File(directory(id), CAPTURE_PART)).use { it.write(header(0, sampleRate)); it.fd.sync() }
         id
     }
 
     fun append(id: String, pcm: ByteArray) = synchronized(lock) {
         require(pcm.size % 2 == 0 && evidence(id).status == "recording")
-        RandomAccessFile(File(directory(id), "capture.part"), "rw").use { file ->
+        RandomAccessFile(File(directory(id), CAPTURE_PART), "rw").use { file ->
             val committedLength = file.length()
             file.seek(committedLength)
             val marker = File(directory(id), "write-in-progress")
@@ -283,10 +289,10 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
         beforeWrite("finalize")
         val record = evidence(id)
         check(!transitionFile(record.session).exists()) { "Signed transition requires reconciliation" }
-        val marker = File(directory(id), "finalization-in-progress")
+        val marker = File(directory(id), FINALIZATION_MARKER)
         check(!marker.exists()) { "Uncertain finalization" }
         FileOutputStream(marker).use { it.write("uncertain".toByteArray()); it.fd.sync() }
-        val part = File(directory(id), "capture.part")
+        val part = File(directory(id), CAPTURE_PART)
         val final = audioFile(id)
         if (part.exists()) {
             RandomAccessFile(part, "rw").use {
@@ -298,18 +304,13 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
             beforeWrite("rename")
             check(part.renameTo(final))
         }
-        val hash = MessageDigest.getInstance("SHA-256")
-        final.inputStream().use { input ->
-            val buffer = ByteArray(65536)
-            while (true) { val n = input.read(buffer); if (n < 0) break; hash.update(buffer, 0, n) }
-        }
+        val originalHash = hashFile(final)
         beforeWrite("finalize_metadata")
         var encrypted = record.encrypted
         if (encryptionKey != null) {
             persistEncrypted(final.readBytes(), record, encryptionKey.invoke(), reuseExisting = false)
             encrypted = true
         }
-        val originalHash = hash.digest().joinToString("") { "%02x".format(it) }
         if (signedJournal != null) {
             val fields = manifestFields(record.session, "segment", timestamp(), "native_observation", "finalized")
                 .put("audio_sha256", originalHash).put("audio_bytes", final.length())
@@ -322,6 +323,19 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
             encrypted = encrypted))
         if (encrypted) check(final.delete())
         check(marker.delete())
+    }
+
+    private fun hashFile(file: File): String {
+        val hash = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                hash.update(buffer, 0, n)
+            }
+        }
+        return hash.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun list(owner: String): List<Evidence> = synchronized(lock) {
@@ -362,8 +376,8 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
         }
     }
     fun clearStaging(id: String) = synchronized(lock) {
-        val file = if (id.startsWith("audit:")) {
-            UUID.fromString(id.removePrefix("audit:"))
+        val file = if (id.startsWith(AUDIT_PREFIX)) {
+            UUID.fromString(id.removePrefix(AUDIT_PREFIX))
             File(root, "$id.body")
         } else File(directory(id), "upload.body")
         check(!file.exists() || file.delete()) { "Cannot remove upload staging" }
@@ -384,34 +398,38 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
     }
 
     fun cleanupStaging(activeIDs: Set<String>) = synchronized(lock) {
-        fun ownedDirectory(file: File): Boolean {
-            val parent = file.parentFile ?: return false
-            return file.isDirectory && file.canonicalFile == File(parent.canonicalFile, file.name)
-        }
-        val signedRoot = File(root, "signed")
-        if (ownedDirectory(signedRoot)) {
-            val active = activeIDs.map { it.lowercase() }.toSet()
-            signedRoot.listFiles().orEmpty().filter { it.name.matches(Regex("[0-9a-f]{64}")) && ownedDirectory(it) }
-                .forEach { scope ->
-                    scope.listFiles().orEmpty().filter {
-                        runCatching { UUID.fromString(it.name) }.isSuccess && ownedDirectory(it)
-                    }.forEach { session ->
-                        if ("signed:${session.name.lowercase()}" !in active) {
-                            val body = File(session, "signed-upload.body")
-                            check(!body.exists() || body.delete()) { "Cannot remove signed upload staging" }
-                        }
-                    }
-                }
-        }
+        cleanupSignedStaging(activeIDs)
         root.listFiles().orEmpty().forEach { entry ->
             val name = entry.name
             if (entry.isDirectory && runCatching { UUID.fromString(name) }.isSuccess && name !in activeIDs) {
                 clearStaging(name)
-            } else if (name.startsWith("audit:") && name.endsWith(".body")) {
+            } else if (name.startsWith(AUDIT_PREFIX) && name.endsWith(".body")) {
                 val id = name.removeSuffix(".body")
                 if (id !in activeIDs) clearStaging(id)
             }
         }
+    }
+
+    private fun ownedDirectory(file: File): Boolean {
+        val parent = file.parentFile ?: return false
+        return file.isDirectory && file.canonicalFile == File(parent.canonicalFile, file.name)
+    }
+
+    private fun cleanupSignedStaging(activeIDs: Set<String>) {
+        val signedRoot = File(root, "signed")
+        if (!ownedDirectory(signedRoot)) return
+        val active = activeIDs.map { it.lowercase() }.toSet()
+        signedRoot.listFiles().orEmpty().filter { it.name.matches(Regex("[0-9a-f]{64}")) && ownedDirectory(it) }
+            .forEach { scope ->
+                scope.listFiles().orEmpty().filter {
+                    runCatching { UUID.fromString(it.name) }.isSuccess && ownedDirectory(it)
+                }.forEach { session ->
+                    if ("signed:${session.name.lowercase()}" !in active) {
+                        val body = File(session, "signed-upload.body")
+                        check(!body.exists() || body.delete()) { "Cannot remove signed upload staging" }
+                    }
+                }
+            }
     }
     /** Only before capture starts, never while a live writer owns a segment. */
     private fun migratePlaintext(record: Evidence) {
@@ -450,66 +468,76 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
 
     fun recover() = synchronized(lock) {
         root.listFiles().orEmpty().filter { it.isDirectory && runCatching { UUID.fromString(it.name) }.isSuccess }.forEach { folder ->
-            var record = isolatedEvidence(folder.name) ?: return@forEach
-            if (File(folder, "finalization-in-progress").exists()) {
-                reportRecoveryIssue(record.id, "finalization_uncertain")
-                reportSessionWarning(record, "finalization_uncertain")
-                return@forEach
-            }
-            if (record.status in listOf("pending", "uploaded", "inaccessible")) {
-                try {
-                    migratePlaintext(record)
-                    record = evidence(record.id)
-                } catch (_: Exception) {
-                    reportSessionWarning(record, "encryption_migration_deferred")
-                    return@forEach
-                }
-            }
-            if (record.encrypted && record.status in listOf("pending", "uploaded", "inaccessible")) {
-                val accessible = runCatching { read(record.id) }.isSuccess
-                if (accessible) {
-                    if (record.status == "inaccessible") {
-                        save(record.copy(status = if (record.receipt.isEmpty()) "pending" else "uploaded"))
-                    }
-                } else {
-                    save(record.copy(status = "inaccessible"))
-                    val state = runCatching { session(record.session, record.owner) }.getOrNull()
-                    if (state != null && state.state != "needs_user_action") {
-                        updateSession(state.id, state.owner, "needs_user_action", state.capturedFrames)
-                    }
-                    reportSessionWarning(record, "encrypted_audio_inaccessible")
-                }
-                return@forEach
-            }
-            if (record.status == "recording") {
-                save(record.copy(recovered = true))
-                try { finish(record.id) }
-                catch (_: Exception) {
-                    save(record.copy(recovered = true, status = "interrupted"))
-                    reportRecoveryIssue(record.id, "audio_unrecoverable")
-                    reportSessionWarning(record, "audio_unrecoverable")
-                }
+            recoverEvidence(folder)
+        }
+        allSessions().forEach { recoverSession(it) }
+    }
+
+    private fun recoverEvidence(folder: File) {
+        var record = isolatedEvidence(folder.name) ?: return
+        if (File(folder, FINALIZATION_MARKER).exists()) {
+            reportRecoveryIssue(record.id, "finalization_uncertain")
+            reportSessionWarning(record, "finalization_uncertain")
+            return
+        }
+        if (record.status in listOf("pending", "uploaded", "inaccessible")) {
+            try {
+                migratePlaintext(record)
+                record = evidence(record.id)
+            } catch (_: Exception) {
+                reportSessionWarning(record, "encryption_migration_deferred")
+                return
             }
         }
-        allSessions().forEach { value ->
-            if (transitionFile(value.id).exists()) {
-                saveSession(value.copy(state = "needs_user_action"))
-                reportRecoveryIssue(value.id, "signed_transition_uncertain")
-                return@forEach
-            }
-            if (value.state !in listOf("starting", "recording", "resuming", "interrupted", "paused")) return@forEach
-            val frames = list(value.owner).filter { it.session == value.id && it.status != "interrupted" }.sumOf {
-                maxOf(0L, read(it.id).size.toLong() - 44) / 2
-            }
-            updateSession(value.id, value.owner, "needs_user_action", frames,
-                eventType = "recovery", source = "recovery_inference", reason = when {
-                    value.clockIdentity == null -> "clock_identity_unknown"
-                    value.clockIdentity != clockIdentity -> "monotonic_clock_epoch_changed"
-                    value.checkpointMonotonicNs != null && monotonicNow() < value.checkpointMonotonicNs ->
-                        "monotonic_clock_discontinuity"
-                    else -> "unknown"
-                })
+        if (record.encrypted && record.status in listOf("pending", "uploaded", "inaccessible")) {
+            recoverEncrypted(record)
+            return
         }
+        if (record.status == "recording") {
+            save(record.copy(recovered = true))
+            try { finish(record.id) }
+            catch (_: Exception) {
+                save(record.copy(recovered = true, status = "interrupted"))
+                reportRecoveryIssue(record.id, "audio_unrecoverable")
+                reportSessionWarning(record, "audio_unrecoverable")
+            }
+        }
+    }
+
+    private fun recoverEncrypted(record: Evidence) {
+        val accessible = runCatching { read(record.id) }.isSuccess
+        if (accessible) {
+            if (record.status == "inaccessible") {
+                save(record.copy(status = if (record.receipt.isEmpty()) "pending" else "uploaded"))
+            }
+        } else {
+            save(record.copy(status = "inaccessible"))
+            val state = runCatching { session(record.session, record.owner) }.getOrNull()
+            if (state != null && state.state != "needs_user_action") {
+                updateSession(state.id, state.owner, "needs_user_action", state.capturedFrames)
+            }
+            reportSessionWarning(record, "encrypted_audio_inaccessible")
+        }
+    }
+
+    private fun recoverSession(value: SessionState) {
+        if (transitionFile(value.id).exists()) {
+            saveSession(value.copy(state = "needs_user_action"))
+            reportRecoveryIssue(value.id, "signed_transition_uncertain")
+            return
+        }
+        if (value.state !in listOf("starting", "recording", "resuming", "interrupted", "paused")) return
+        val frames = list(value.owner).filter { it.session == value.id && it.status != "interrupted" }.sumOf {
+            maxOf(0L, read(it.id).size.toLong() - 44) / 2
+        }
+        updateSession(value.id, value.owner, "needs_user_action", frames,
+            eventType = "recovery", source = "recovery_inference", reason = when {
+                value.clockIdentity == null -> "clock_identity_unknown"
+                value.clockIdentity != clockIdentity -> "monotonic_clock_epoch_changed"
+                value.checkpointMonotonicNs != null && monotonicNow() < value.checkpointMonotonicNs ->
+                    "monotonic_clock_discontinuity"
+                else -> "unknown"
+            })
     }
     fun audioFile(id: String) = File(directory(id), "audio.wav")
     internal fun confirmSignedAudio(id: String, receipt: String) = synchronized(lock) {
@@ -522,7 +550,7 @@ class EvidenceStore(val root: File, private val beforeWrite: (String) -> Unit = 
         val p = Properties().apply { File(directory(id), "metadata.properties").inputStream().use { load(it) } }
         Evidence(id, p.getProperty("owner"), p.getProperty("session"), p.getProperty("sequence").toInt(),
             p.getProperty("sampleRate").toInt(), p.getProperty("createdAt"),
-            if (File(directory(id), "finalization-in-progress").exists()) "interrupted" else p.getProperty("status"),
+            if (File(directory(id), FINALIZATION_MARKER).exists()) "interrupted" else p.getProperty("status"),
             p.getProperty("recovered", "false").toBoolean(), p.getProperty("sha256", ""), p.getProperty("receipt", ""),
             p.getProperty("encrypted", "false").toBoolean())
     }

@@ -68,12 +68,18 @@ extension EvidenceStore {
                 let size = try read(record.id).count
                 return total + max(0, size - 44) / 2
             }
+            let reason: String
+            if value.clockIdentity == nil {
+                reason = "clock_identity_unknown"
+            } else if value.clockIdentity != clockIdentity {
+                reason = "monotonic_clock_epoch_changed"
+            } else if value.checkpointMonotonicNs.map({ monotonicNow() < $0 }) == true {
+                reason = "monotonic_clock_discontinuity"
+            } else {
+                reason = "unknown"
+            }
             try updateSession(value.id, owner: value.owner, state: "needs_user_action", capturedFrames: frames,
-                              eventType: "recovery", source: "recovery_inference",
-                              reason: value.clockIdentity == nil ? "clock_identity_unknown" :
-                                value.clockIdentity != clockIdentity ? "monotonic_clock_epoch_changed" :
-                                value.checkpointMonotonicNs.map { monotonicNow() < $0 } == true ?
-                                "monotonic_clock_discontinuity" : "unknown")
+                              eventType: "recovery", source: "recovery_inference", reason: reason)
         }
     }
 

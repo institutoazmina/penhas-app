@@ -126,111 +126,155 @@ class RecordingService : Service() {
             }
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-            val samples = ShortArray(1600)
-            var first = true
-            while (!NativeRuntime.stopRequested && !capture.stopped) {
-                val control = if (capture.snapshot().state == "paused")
-                    NativeRuntime.controls.poll(250, java.util.concurrent.TimeUnit.MILLISECONDS)
-                    else NativeRuntime.controls.poll()
-                if (control != null) {
-                    if (NativeRuntime.stopRequested) {
-                        NativeRuntime.controlCompleted(control.second, "Recording stopped")
-                        break
-                    }
-                    try {
-                        when (control.first) {
-                            "pause" -> {
-                                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
-                                capture.pause()
-                            }
-                            "resume" -> {
-                                check(capture.snapshot().state == "paused") { "Recording is not paused" }
-                                silencingChanges.clear()
-                                capture.resume()
-                                check(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
-                                    android.content.pm.PackageManager.PERMISSION_GRANTED) { "Microphone permission revoked" }
-                                recorder.startRecording()
-                                check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                            }
-                        }
-                        NativeRuntime.emit(capture.snapshot().channelState())
-                        NativeRuntime.controlCompleted(control.second)
-                        NativeRuntime.io.execute { UploadWorker.reconcile(this) }
-                    } catch (e: Exception) {
-                        NativeRuntime.controlCompleted(control.second, e.message ?: "Recording control failed")
-                        throw e
-                    }
-                }
-                if (capture.snapshot().state == "paused") continue
-                if (NativeRuntime.stopRequested) break
-                val count = recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
-                check(count > 0) { "Microphone read failed ($count)" }
-                if (Build.VERSION.SDK_INT >= 29) {
-                    val configNow = recorder.activeRecordingConfiguration
-                    var resumed = false
-                    while (true) {
-                        val silenced = silencingChanges.poll() ?: break
-                        if (silenced) capture.interrupt("microphone_silenced")
-                        else capture.interruptionEnded(permitted =
-                            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-                        if (capture.snapshot().state == "resuming") resumed = true
-                        NativeRuntime.emit(capture.snapshot().channelState())
-                        NativeRuntime.io.execute { UploadWorker.reconcile(this) }
-                    }
-                    if (capture.snapshot().state == "needs_user_action") break
-                    if (capture.snapshot().state == "interrupted") continue
-                    if (resumed) continue // Discard the buffer read before the end callback was processed.
-                    // A polled state is not an observed callback; do not invent that provenance.
-                    check(configNow?.isClientSilenced != true) { "Microphone silenced without observed callback" }
-                }
-                val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
-                var peak = 0
-                for (i in 0 until count) { bytes.putShort(samples[i]); peak = maxOf(peak, abs(samples[i].toInt())) }
-                capture.append(bytes.array())
-                if (first) {
-                    first = false
-                    NativeRuntime.emit(capture.snapshot().channelState())
-                    NativeRuntime.started()
-                }
-                NativeRuntime.emit(capture.snapshot().channelState() + mapOf("type" to "progress",
-                    "decibels" to if (peak == 0) -160.0 else 20 * log10(peak / 32768.0)))
-            }
+            captureLoop(recorder, capture, silencingChanges)
         } catch (e: Exception) {
             failure = e.message ?: "Recording failed"
             NativeRuntime.started(failure)
         } finally {
             val explicitlyStopped = NativeRuntime.stopRequested
             NativeRuntime.stopRequested = true
-            while (true) {
-                val pending = NativeRuntime.controls.poll() ?: break
-                NativeRuntime.controlCompleted(pending.second, "Recording stopped")
-            }
+            drainControls()
             if (Build.VERSION.SDK_INT >= 29) {
                 recordingCallback?.let { recorder?.unregisterAudioRecordingCallback(it) }
             }
-            try { recorder?.stop() } catch (_: Exception) { }
+            try { recorder?.stop() } catch (_: Exception) { /* The recorder may already be stopped or uninitialized. */ }
             recorder?.release()
-            try {
-                if (failure != null) {
-                    if (capture?.snapshot()?.state == "resuming") capture?.resumeFailed() else capture?.fail()
-                }
-                else if (explicitlyStopped || capture?.snapshot()?.state != "needs_user_action") capture?.stop()
-            } catch (e: Exception) { failure = e.message ?: "Finalization failed; original retained" }
+            failure = finalizeCapture(capture, failure, explicitlyStopped)
             if (wakeLock.isHeld) wakeLock.release()
-            val snapshot = try { capture?.snapshot()?.channelState() } catch (_: Exception) { null }
-            val terminal = if (failure == null) snapshot ?: mapOf("type" to "state", "state" to "stopped")
-                else (snapshot ?: mapOf("type" to "state", "state" to "failed")) + mapOf("message" to failure)
-            NativeRuntime.io.execute {
-                try { UploadWorker.reconcile(this) }
-                catch (e: Exception) { NativeRuntime.emit(mapOf("type" to "uploadError", "message" to (e.message ?: "Audit scheduling failed"))) }
+            publishTerminal(capture, failure)
+        }
+    }
+
+    private fun captureLoop(recorder: AudioRecord, capture: CaptureSession,
+        silencingChanges: java.util.concurrent.ConcurrentLinkedQueue<Boolean>) {
+        val samples = ShortArray(1600)
+        var first = true
+        while (!NativeRuntime.stopRequested && !capture.stopped) {
+            if (!pollControl(recorder, capture, silencingChanges)) break
+            if (capture.snapshot().state == "paused") continue
+            if (NativeRuntime.stopRequested) break
+            val count = recorder.read(samples, 0, samples.size, AudioRecord.READ_BLOCKING)
+            check(count > 0) { "Microphone read failed ($count)" }
+            if (!processSilencing(recorder, capture, silencingChanges)) {
+                if (capture.snapshot().state == "needs_user_action") break
+                continue
             }
-            NativeRuntime.started(failure ?: "Recording stopped before microphone became ready")
-            main.post {
-                terminalState = terminal
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                completeIfDestroyed()
+            val peak = appendSamples(capture, samples, count)
+            if (first) {
+                first = false
+                NativeRuntime.emit(capture.snapshot().channelState())
+                NativeRuntime.started()
             }
+            emitProgress(capture, peak)
+        }
+    }
+
+    private fun emitProgress(capture: CaptureSession, peak: Int) {
+        NativeRuntime.emit(capture.snapshot().channelState() + mapOf("type" to "progress",
+            "decibels" to if (peak == 0) -160.0 else 20 * log10(peak / 32768.0)))
+    }
+
+    private fun pollControl(recorder: AudioRecord, capture: CaptureSession,
+        silencingChanges: java.util.concurrent.ConcurrentLinkedQueue<Boolean>): Boolean {
+        val control = if (capture.snapshot().state == "paused")
+            NativeRuntime.controls.poll(250, java.util.concurrent.TimeUnit.MILLISECONDS)
+            else NativeRuntime.controls.poll()
+        if (control == null) return true
+        if (NativeRuntime.stopRequested) {
+            NativeRuntime.controlCompleted(control.second, "Recording stopped")
+            return false
+        }
+        applyControl(control, recorder, capture, silencingChanges)
+        return true
+    }
+
+    private fun applyControl(control: Pair<String, (String?) -> Unit>, recorder: AudioRecord,
+        capture: CaptureSession, silencingChanges: java.util.concurrent.ConcurrentLinkedQueue<Boolean>) {
+        try {
+            when (control.first) {
+                "pause" -> {
+                    if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+                    capture.pause()
+                }
+                "resume" -> {
+                    check(capture.snapshot().state == "paused") { "Recording is not paused" }
+                    silencingChanges.clear()
+                    capture.resume()
+                    check(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED) { "Microphone permission revoked" }
+                    recorder.startRecording()
+                    check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                }
+            }
+            NativeRuntime.emit(capture.snapshot().channelState())
+            NativeRuntime.controlCompleted(control.second)
+            NativeRuntime.io.execute { UploadWorker.reconcile(this) }
+        } catch (e: Exception) {
+            NativeRuntime.controlCompleted(control.second, e.message ?: "Recording control failed")
+            throw e
+        }
+    }
+
+    private fun processSilencing(recorder: AudioRecord, capture: CaptureSession,
+        silencingChanges: java.util.concurrent.ConcurrentLinkedQueue<Boolean>): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return true
+        val configNow = recorder.activeRecordingConfiguration
+        var resumed = false
+        while (true) {
+            val silenced = silencingChanges.poll() ?: break
+            if (silenced) capture.interrupt("microphone_silenced")
+            else capture.interruptionEnded(permitted =
+                checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            if (capture.snapshot().state == "resuming") resumed = true
+            NativeRuntime.emit(capture.snapshot().channelState())
+            NativeRuntime.io.execute { UploadWorker.reconcile(this) }
+        }
+        // Discard the buffer read before the end callback was processed.
+        if (capture.snapshot().state in listOf("needs_user_action", "interrupted") || resumed) return false
+        // A polled state is not an observed callback; do not invent that provenance.
+        check(configNow?.isClientSilenced != true) { "Microphone silenced without observed callback" }
+        return true
+    }
+
+    private fun appendSamples(capture: CaptureSession, samples: ShortArray, count: Int): Int {
+        val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
+        var peak = 0
+        for (i in 0 until count) { bytes.putShort(samples[i]); peak = maxOf(peak, abs(samples[i].toInt())) }
+        capture.append(bytes.array())
+        return peak
+    }
+
+    private fun drainControls() {
+        while (true) {
+            val pending = NativeRuntime.controls.poll() ?: break
+            NativeRuntime.controlCompleted(pending.second, "Recording stopped")
+        }
+    }
+
+    private fun finalizeCapture(capture: CaptureSession?, failure: String?, explicitlyStopped: Boolean): String? {
+        try {
+            if (failure != null) {
+                if (capture?.snapshot()?.state == "resuming") capture.resumeFailed() else capture?.fail()
+            }
+            else if (explicitlyStopped || capture?.snapshot()?.state != "needs_user_action") capture?.stop()
+        } catch (e: Exception) { return e.message ?: "Finalization failed; original retained" }
+        return failure
+    }
+
+    private fun publishTerminal(capture: CaptureSession?, failure: String?) {
+        val snapshot = try { capture?.snapshot()?.channelState() } catch (_: Exception) { null }
+        val terminal = if (failure == null) snapshot ?: mapOf("type" to "state", "state" to "stopped")
+            else (snapshot ?: mapOf("type" to "state", "state" to "failed")) + mapOf("message" to failure)
+        NativeRuntime.io.execute {
+            try { UploadWorker.reconcile(this) }
+            catch (e: Exception) { NativeRuntime.emit(mapOf("type" to "uploadError", "message" to (e.message ?: "Audit scheduling failed"))) }
+        }
+        NativeRuntime.started(failure ?: "Recording stopped before microphone became ready")
+        main.post {
+            terminalState = terminal
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            completeIfDestroyed()
         }
     }
     override fun onDestroy() {

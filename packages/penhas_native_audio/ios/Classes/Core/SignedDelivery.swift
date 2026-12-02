@@ -14,7 +14,9 @@ public final class SignedDelivery {
     private let session: String
     private let checkpoint: (String) throws -> Void
     public init(store: EvidenceStore, journal: SignedJournal, session: String,
-                checkpoint: @escaping (String) throws -> Void = { _ in }) {
+                checkpoint: @escaping (String) throws -> Void = { _ in
+                    // Production delivery does not inject test failures.
+                }) {
         self.store = store; self.journal = journal; self.session = session
         self.checkpoint = checkpoint
     }
@@ -70,12 +72,12 @@ public final class SignedDelivery {
         url.query = nil; url.fragment = nil
         if index == 0 {
             fields = ["public_key": journal.publicKey.map { String(format: "%02x", $0) }.joined()]
-            url.path = "/me/audio-capture/v1/keys"
+            url.path = AudioCaptureRoutes.keys
         } else {
             let record = records[index - 1]
             fields = ["payload": String(decoding: record.payload, as: UTF8.self),
                       "signature": record.signature.map { String(format: "%02x", $0) }.joined()]
-            url.path = "/me/audio-capture/v1/sessions/\(session)/records/upload"
+            url.path = AudioCaptureRoutes.recordsUpload(session: session)
             let boundary = "penhas-\(UUID().uuidString)"
             try Data().write(to: file, options: .atomic)
             let handle = try FileHandle(forWritingTo: file)

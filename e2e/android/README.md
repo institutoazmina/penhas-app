@@ -21,23 +21,70 @@ It does not read credential preferences or key files.
    connections. For a deterministic outage, pause only the isolated stack's
    `web` service after recording starts; use
    `--restore-compose packages/penhas_native_audio/integration/compose.yml` to
-   unpause it after interruption. If preflight fails, unpause that service manually.
+   unpause it after interruption. Only this repository's integration Compose file
+   is accepted (relative from the repository root or its exact absolute path);
+   other stacks, symlink aliases and option-like values are rejected. If preflight
+   fails, unpause that service manually.
+
+Before using `--restore-compose`, follow the
+[integration stack setup](../../packages/penhas_native_audio/integration/README.md)
+and keep `PENHAS_POC_POSTGRES_PASSWORD` and `PENHAS_BACKEND_DIR` exported in the
+shell launching this harness. Compose requires the password even for `unpause`.
+For a new disposable database, generate it once with
+`export PENHAS_POC_POSTGRES_PASSWORD="$(openssl rand -hex 24)"`; for an existing
+database, export its existing password. Do not regenerate it between commands:
+changing the variable does not rotate the initialized database's password.
 
 ```sh
 python3 e2e/android/recovery_acceptance.py --serial emulator-5554 \
-  --mode preflight --output /path/to/acceptance/preflight
+  --mode preflight --output preflight
 python3 e2e/android/recovery_acceptance.py --serial emulator-5554 \
-  --mode process-death --reverse-port 18000 --output /path/to/acceptance/kill
+  --mode process-death --reverse-port 18000 --output kill
 # Prepare another pending session before testing reboot:
 python3 e2e/android/recovery_acceptance.py --serial emulator-5554 \
-  --mode reboot --reverse-port 18000 --output /path/to/acceptance/reboot
+  --mode reboot --reverse-port 18000 --output reboot
 python3 -m unittest discover -s e2e/android -p 'test_*.py'
 ```
 
 Pass `--adb /absolute/path/to/adb` if it is not on PATH. Outputs are private
-JSON snapshots and `result.json`; they contain evidence metadata. Use separate
-output directories for runs. The tool does not uninstall, clear data, or delete
+JSON snapshots and `result.json`; they contain evidence metadata. `--output` is
+now a **run label**, not an arbitrary destination path: 1–64 letters, digits,
+underscores or hyphens, starting with a letter or digit. Each run creates a
+unique mode-0700 `penhas-acceptance-LABEL-*` directory in the host's system temp
+directory, with mode-0600 reports. The final JSON prints its path as `output`.
+Existing directories are never reused and report symlinks are rejected.
+Copy reports to your private evidence archive before system-temp cleanup;
+the harness itself does not remove them. This restriction prevents CLI path
+traversal and accidental overwriting of earlier evidence.
+The tool does not uninstall, clear data, or delete
 originals. A reboot is performed only with `--mode reboot`.
+
+## Local upload gate security boundary
+
+`python3 e2e/android/upload_gate.py GATE_FILE [--hold]` listens only on literal
+`127.0.0.1:18001`, forwarding only to literal `127.0.0.1:18000`. Use ADB reverse
+to connect the disposable debug build. The marker blocks signed-record POSTs to
+both `/me/audio-capture/v1/sessions/{uuid}/records` and the multipart
+`/me/audio-capture/v1/sessions/{uuid}/records/upload` route, including query
+strings, with 503, while authentication remains reachable. With `--hold`, a `.held`
+marker records entry and `POST /release` releases waiting requests; the wait
+expires after 180 seconds.
+
+**Intentional HTTP / Sonar python:S5332 review:** this is a host-local fault
+injection harness for disposable accounts and test-only recordings, not a
+production proxy. Both listener and upstream are fixed loopback addresses;
+HTTP is needed for the existing local debug-backend/ADB-reverse setup. Do not
+expose it through LAN bindings, remote port forwarding or public tunnels, or use
+production credentials/audio. Local processes are trusted within this test
+boundary. TLS is required if this boundary ever changes. This is an explicit
+local-only justification, not a blanket security-rule suppression.
+
+The gate accepts only origin-form request targets, rejecting external URLs,
+authority forms, backslashes, fragments and control-character ambiguities before
+opening an upstream connection. It strips the supplied Host header, does not
+resolve caller-selected hosts or follow redirects, and rejects ambiguous request
+framing and bodies over 64 MiB. Request logging is intentionally disabled because
+even URLs can contain credentials. Importing the module never starts a listener.
 
 ## Assertions and limits
 

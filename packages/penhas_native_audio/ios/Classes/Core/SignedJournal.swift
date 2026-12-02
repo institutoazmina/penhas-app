@@ -9,7 +9,9 @@ public final class SignedJournal {
     private let sign: (Data) throws -> Data
     private let beforeCommit: () throws -> Void
     public init(root: URL, publicKey: Data, owner: String, sign: @escaping (Data) throws -> Data,
-                beforeCommit: @escaping () throws -> Void = {}) throws {
+                beforeCommit: @escaping () throws -> Void = {
+                    // Production commits do not inject test failures.
+                }) throws {
         self.root = root; self.publicKey = publicKey; self.owner = owner
         self.sign = sign; self.beforeCommit = beforeCommit
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

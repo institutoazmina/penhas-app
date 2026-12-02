@@ -97,7 +97,7 @@ class SignedDelivery(private val store: EvidenceStore, private val journal: Sign
             checkpoint("audio_confirmation")
             if (index > 0) audio(records, index)?.let { store.confirmSignedAudio(it.id, fields.getString("id")) }
             retryState.reset(confirmed = index == records.size)
-        } finally { file.delete() }
+        } finally { check(!file.exists() || file.delete()) { "Cannot remove signed upload staging" } }
     }
     private fun validate(body: String, records: List<SignedRecord>, index: Int, requireStorage: Boolean = true): JSONObject {
             val fields = JSONObject(body)

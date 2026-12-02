@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.*
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import androidx.work.testing.TestListenableWorkerBuilder
 import br.com.penhas.evidence.core.*
 import org.json.JSONObject
 import org.junit.*
@@ -31,6 +32,7 @@ class UploadSchedulerTest {
     private lateinit var executor: ExecutorService
     private lateinit var store: EvidenceStore
     private lateinit var journal: SignedJournal
+    private lateinit var factory: WorkerFactory
     private val session = UUID.randomUUID().toString()
     private val id get() = "signed:$session"
     private val name get() = "penhas-evidence-$id"
@@ -62,7 +64,7 @@ class UploadSchedulerTest {
         CaptureSession(store, "owner", session, 8000, 5, 10).apply {
             append(ByteArray(16000) { 1 }); pause()
         }
-        val factory = object : WorkerFactory() {
+        factory = object : WorkerFactory() {
             override fun createWorker(appContext: Context, workerClassName: String, params: WorkerParameters): ListenableWorker? {
                 if (workerClassName != UploadWorker::class.java.name) return null
                 return object : UploadWorker(appContext, params, { store }, { configuration() }, send@ { endpoint, credential, body ->
@@ -70,10 +72,7 @@ class UploadSchedulerTest {
                     requests.incrementAndGet()
                     entered.countDown()
                     // Simulate a transport which has not released its file after cancellation.
-                    while (true) {
-                        try { if (release.await(10, TimeUnit.SECONDS)) break else error("Transport timed out") }
-                        catch (_: InterruptedException) { /* cancellation is not transport completion */ }
-                    }
+                    awaitTransportRelease()
                     UploadResponse(503, "{}")
                 }) {
                     override fun doWork(): Result = try { super.doWork() } finally { finished.add(true) }
@@ -84,6 +83,15 @@ class UploadSchedulerTest {
             .setExecutor(executor).setTaskExecutor(SynchronousExecutor()).setWorkerFactory(factory).build(),
             WorkManagerTestInitHelper.ExecutorsMode.PRESERVE_EXECUTORS)
         manager = WorkManager.getInstance(context)
+    }
+
+    private fun awaitTransportRelease() {
+        while (true) {
+            try {
+                check(release.await(10, TimeUnit.SECONDS)) { "Transport timed out" }
+                return
+            } catch (_: InterruptedException) { /* cancellation is not transport completion */ }
+        }
     }
 
     @After fun teardown() {
@@ -97,6 +105,40 @@ class UploadSchedulerTest {
     private fun enqueue(): WorkInfo {
         UploadWorker.enqueue(context, id)
         return manager.getWorkInfosForUniqueWork(name).get(10, TimeUnit.SECONDS).single { !it.state.isFinished }
+    }
+
+    @Test fun persistentStagingCleanupFailureRetriesAndReleasesUploadOwnership() {
+        val original = store.list("owner").single().id
+        val bytes = store.read(original)
+        transport = { _, _, body ->
+            requests.incrementAndGet()
+            check(body.file.delete())
+            check(body.file.mkdir())
+            File(body.file, "blocked").writeText("retain until cleanup succeeds")
+            UploadResponse(503, "{}")
+        }
+        fun worker() = TestListenableWorkerBuilder<UploadWorker>(context)
+            .setWorkerFactory(factory).setInputData(workDataOf("id" to id)).build()
+
+        assertEquals(ListenableWorker.Result.retry(), worker().doWork())
+        assertEquals("waiting_retry", store.delivery("owner", session)!!.retryState.snapshot()["status"])
+        assertArrayEquals(bytes, store.read(original))
+        assertEquals("pending", store.evidence(original).status)
+        val staging = File(journal.root, "signed-upload.body")
+        assertEquals("retain until cleanup succeeds", File(staging, "blocked").readText())
+        assertEquals(ListenableWorker.Result.retry(), worker().doWork())
+        assertEquals(1, requests.get())
+
+        // Retry the same ID after the filesystem recovers; a leaked active marker prevents sending.
+        check(File(staging, "blocked").delete())
+        check(staging.delete())
+        store.delivery("owner", session)!!.retryState.reset()
+        transport = { _, _, _ -> requests.incrementAndGet(); UploadResponse(503, "{}") }
+        assertEquals(ListenableWorker.Result.retry(), worker().doWork())
+        assertEquals(2, requests.get())
+        assertFalse(staging.exists())
+        assertArrayEquals(bytes, store.read(original))
+        assertEquals("pending", store.evidence(original).status)
     }
 
     @Test fun concurrentReconciliationAndStoreReopeningKeepOneQueuedRequest() {
@@ -120,7 +162,7 @@ class UploadSchedulerTest {
 
     @Test fun rotationDuringRequestContinuesPendingChainWithNewToken() {
         val tokens = CopyOnWriteArrayList<String>()
-        transport = { _, credential, body ->
+        transport = { _, credential, _ ->
             tokens.add(credential)
             if (tokens.size == 1) {
                 token = "rotated"

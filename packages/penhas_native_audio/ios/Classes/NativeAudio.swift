@@ -44,8 +44,9 @@ final class NativeAudio {
                 let keyRoot = evidenceRoot.appendingPathComponent("signed").appendingPathComponent(scope)
                 let key = try EvidenceSigningKey.load(root: keyRoot, owner: owner)
                 return try key.journal(root: keyRoot.appendingPathComponent(session), owner: owner)
-            }, appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
-            osVersion: UIDevice.current.systemVersion)
+            }, versions: .init(
+                app: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+                os: UIDevice.current.systemVersion))
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: root.path)
         var values = URLResourceValues(); values.isExcludedFromBackup = true
         try root.setResourceValues(values)
@@ -192,7 +193,10 @@ final class NativeAudio {
                         self.emit(try capture.snapshot().channelState)
                         self.startReply?(nil); self.startReply = nil
                     }
-                    self.emit(try capture.snapshot().channelState.merging(["type": "progress", "decibels": db]) { _, new in new })
+                    var progress = try capture.snapshot().channelState
+                    progress["type"] = "progress"
+                    progress["decibels"] = db
+                    self.emit(progress)
                     if capture.stopped { try self.stop() }
                 } catch { self.fail(error.localizedDescription) }
             }
@@ -217,13 +221,7 @@ final class NativeAudio {
                                 if permitted {
                                     try audio.setActive(true)
                                     try self.engine?.start()
-                                    let attemptID = try capture.snapshot().events.last?.id
-                                    self.queue.asyncAfter(deadline: .now() + 10) {
-                                        guard self.generation == currentGeneration,
-                                              (try? capture.snapshot().events.last?.id) == attemptID,
-                                              (try? capture.snapshot().state) == "resuming" else { return }
-                                        self.fail("No microphone samples received after resume")
-                                    }
+                                    try self.scheduleResumeTimeout(capture: capture, generation: currentGeneration)
                                 }
                             }
                             self.emit(try capture.snapshot().channelState)
@@ -233,9 +231,10 @@ final class NativeAudio {
                     return
                 }
                 let reason: String
-                switch name {
-                case AVAudioSession.mediaServicesWereResetNotification: reason = "media_services_reset"
-                default: reason = "audio_route_changed"
+                if name == AVAudioSession.mediaServicesWereResetNotification {
+                    reason = "media_services_reset"
+                } else {
+                    reason = "audio_route_changed"
                 }
                 self.queue.async {
                     guard self.engine != nil, (try? self.capture?.snapshot().state) != "paused" else { return }
@@ -250,6 +249,16 @@ final class NativeAudio {
             if self.generation == currentGeneration && self.startReply != nil { self.fail("No microphone samples received") }
         }
     }
+    private func scheduleResumeTimeout(capture: CaptureSession, generation: UUID) throws {
+        let attemptID = try capture.snapshot().events.last?.id
+        queue.asyncAfter(deadline: .now() + 10) {
+            guard self.generation == generation,
+                  (try? capture.snapshot().events.last?.id) == attemptID,
+                  (try? capture.snapshot().state) == "resuming" else { return }
+            self.fail("No microphone samples received after resume")
+        }
+    }
+
     func stop(failed: Bool = false, interruptionReason: String? = nil) throws {
         guard capture != nil || engine != nil else { return }
         generation = UUID()

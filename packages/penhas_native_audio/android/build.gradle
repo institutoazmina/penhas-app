@@ -10,6 +10,7 @@ buildscript {
 apply plugin: 'com.android.library'
 apply plugin: 'kotlin-android'
 repositories { google(); mavenCentral() }
+dependencyLocking { lockAllConfigurations() }
 android {
     namespace 'br.com.penhas.evidence'
     compileSdk 36
