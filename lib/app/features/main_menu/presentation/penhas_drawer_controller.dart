@@ -50,8 +50,8 @@ abstract class _PenhasDrawerControllerBase with Store {
   SecurityToggleState anonymousModeState = SecurityToggleState.empty();
 
   @action
-  void logoutPressed() {
-    _appConfigure.logout();
+  Future<void> logoutPressed() async {
+    await _appConfigure.logout();
     Modular.to.pushReplacementNamed('/');
   }
 

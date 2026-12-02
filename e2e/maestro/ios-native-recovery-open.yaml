@@ -1,0 +1,5 @@
+appId: dev.penhas.alphacode.com.br
+name: Open native recovery after iOS process interruption
+---
+- tapOn: "Socorro"
+- tapOn: "Minhas gravações"

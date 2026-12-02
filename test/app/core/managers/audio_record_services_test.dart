@@ -1,13 +1,10 @@
 import 'package:asuka/asuka.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_sound/public/flutter_sound_recorder.dart';
-import 'package:flutter_sound_platform_interface/flutter_sound_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:penhas/app/core/managers/audio_record_services.dart';
-import 'package:penhas/app/core/managers/audio_sync_manager.dart';
 import 'package:penhas/app/core/states/audio_permission_state.dart';
 import 'package:permission_handler_platform_interface/permission_handler_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
@@ -17,35 +14,24 @@ import '../../../utils/widget_test_steps.dart';
 
 void main() {
   late IAudioRecordServices recordServices;
-  late IAudioSyncManager audioSyncManager;
-  late FlutterSoundRecorder soundRecorder;
   late PermissionHandlerPlatform mockPermissionHandlerPlatform;
 
   setUpAll(() async {
-    registerFallbackValue(Duration(milliseconds: 100));
-    registerFallbackValue(Codec.aacADTS);
-
     await initializeDateFormatting('pt_BR', null);
   });
 
   setUp(() {
-    audioSyncManager = MockAudioSyncManager();
-    soundRecorder = MockFlutterSoundRecorder();
-
     PermissionHandlerPlatform.instance =
         mockPermissionHandlerPlatform = MockPermissionHandlerPlatform();
 
-    recordServices = AudioRecordServices(
-      audioSyncManager: audioSyncManager,
-      recorder: soundRecorder,
-    );
+    recordServices = PermissionServicesForTest();
   });
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  group(AudioRecordServices, () {
+  group(AudioPermissionServices, () {
     test(
       'permissionStatus correct translate PermissionStatus to AudioPermissionState',
       () async {
@@ -314,231 +300,6 @@ void main() {
       },
     );
 
-    test(
-      'dispose() release the audio record session',
-      () async {
-        when(() => soundRecorder.isStopped).thenReturn(false);
-        when(() => audioSyncManager.syncAudio()).thenAnswer((_) async => true);
-        when(() => soundRecorder.stopRecorder()).thenAnswer((_) async => null);
-        when(() => soundRecorder.closeRecorder())
-            .thenAnswer((_) => Future.value());
-
-        // act
-        await recordServices.dispose();
-
-        // assert
-        verify(() => soundRecorder.isStopped).called(1);
-        verify(() => soundRecorder.stopRecorder()).called(1);
-        verify(() => soundRecorder.closeRecorder()).called(1);
-        verify(() => audioSyncManager.syncAudio()).called(1);
-      },
-    );
-
-    group(
-      'start()',
-      () {
-        test(
-          'record audio for microphone permission granted',
-          () async {
-            // arrange
-            final mockPermissionHandlerPlatform =
-                PermissionHandlerPlatform.instance;
-            debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-
-            when((() => mockPermissionHandlerPlatform
-                    .checkPermissionStatus(Permission.microphone)))
-                .thenAnswer((_) async => PermissionStatus.granted);
-
-            when(() => soundRecorder.isStopped).thenReturn(true);
-            when(() => soundRecorder.openRecorder())
-                .thenAnswer((_) async => null);
-            when(() => soundRecorder.setSubscriptionDuration(any()))
-                .thenAnswer((_) => Future.value());
-            when(() => soundRecorder.startRecorder(
-                  codec: any(named: 'codec'),
-                  toFile: any(named: 'toFile'),
-                  bitRate: any(named: 'bitRate'),
-                  sampleRate: any(named: 'sampleRate'),
-                )).thenAnswer((_) => Future.value());
-
-            when(() => audioSyncManager.audioFile(
-                  session: any(named: 'session'),
-                  sequence: any(named: 'sequence'),
-                )).thenAnswer((_) async => '/tmp/file_name.txt');
-
-            // act
-            await recordServices.start();
-
-            // assert
-            verify(() => soundRecorder.isStopped).called(1);
-            verify(() => soundRecorder.closeRecorder()).called(1);
-            verify(() => soundRecorder.openRecorder()).called(1);
-            verify(() => soundRecorder.startRecorder(
-                codec: any(named: 'codec'),
-                toFile: any(named: 'toFile'),
-                bitRate: any(named: 'bitRate'),
-                sampleRate: any(named: 'sampleRate'))).called(1);
-          },
-        );
-
-        testWidgets(
-          'should request for microphone permission when denied',
-          (tester) async {
-            // arrange
-            when(
-              () => mockPermissionHandlerPlatform
-                  .checkPermissionStatus(Permission.microphone),
-            ).thenAnswer((_) async => PermissionStatus.denied);
-
-            await theAppIsRunning(tester, Container());
-
-            // act
-            await recordServices.start();
-            await tester.pumpAndSettle();
-
-            // assert
-            await iSeeText('Acesso ao microfone');
-          },
-        );
-
-        test(
-          'do not crash if soundRecorder crash',
-          () async {
-            // arrange
-            final mockPermissionHandlerPlatform =
-                PermissionHandlerPlatform.instance;
-            debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-
-            when((() => mockPermissionHandlerPlatform
-                    .checkPermissionStatus(Permission.microphone)))
-                .thenAnswer((_) async => PermissionStatus.granted);
-
-            when(() => soundRecorder.isStopped).thenReturn(true);
-            when(() => soundRecorder.openRecorder())
-                .thenAnswer((_) async => null);
-            when(() => soundRecorder.setSubscriptionDuration(any()))
-                .thenThrow(Exception());
-
-            when(() => audioSyncManager.audioFile(
-                  session: any(named: 'session'),
-                  sequence: any(named: 'sequence'),
-                )).thenAnswer((_) async => '/tmp/file_name.txt');
-
-            // act / assert
-            await expectLater(
-              recordServices.start(),
-              completion(isNull),
-            );
-          },
-        );
-      },
-    );
-
-    test(
-      'stop() close the audio record session',
-      () async {
-        // arrange
-        when(() => soundRecorder.isStopped).thenReturn(false);
-        when(() => soundRecorder.stopRecorder()).thenAnswer((_) async => 'foo');
-        when(() => audioSyncManager.syncAudio()).thenAnswer((_) async => true);
-
-        // act
-        await recordServices.stop();
-
-        // assert
-        verify(() => soundRecorder.isStopped).called(1);
-        verify(() => soundRecorder.stopRecorder()).called(1);
-      },
-    );
-
-    test(
-      'stop() do not crash if soundRecorder crash',
-      () async {
-        // arrange
-        when(() => soundRecorder.isStopped).thenReturn(false);
-        when(() => soundRecorder.stopRecorder()).thenThrow(Exception());
-
-        // act / assert
-        await expectLater(
-          recordServices.stop(),
-          completion(isNull),
-        );
-      },
-    );
-
-    test(
-      'onProgress shows the record progress',
-      () async {
-        // arrange
-        final mockPermissionHandlerPlatform =
-            PermissionHandlerPlatform.instance;
-        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-
-        when((() => mockPermissionHandlerPlatform
-                .checkPermissionStatus(Permission.microphone)))
-            .thenAnswer((_) async => PermissionStatus.granted);
-
-        when(() => soundRecorder.isStopped).thenReturn(true);
-        when(() => soundRecorder.openRecorder()).thenAnswer((_) async => null);
-        when(() => soundRecorder.setSubscriptionDuration(any()))
-            .thenAnswer((_) => Future.value());
-        when(() => soundRecorder.startRecorder(
-              codec: any(named: 'codec'),
-              toFile: any(named: 'toFile'),
-              bitRate: any(named: 'bitRate'),
-              sampleRate: any(named: 'sampleRate'),
-            )).thenAnswer((_) => Future.value());
-
-        when(() => audioSyncManager.audioFile(
-              session: any(named: 'session'),
-              sequence: any(named: 'sequence'),
-            )).thenAnswer((_) async => '/tmp/file_name.txt');
-
-        when(() => soundRecorder.onProgress).thenAnswer(
-          (_) => Stream.fromIterable(
-            [RecordingDisposition(Duration(minutes: 1), 50.0)],
-          ),
-        );
-
-        // act
-        await recordServices.start();
-        final result = await recordServices.onProgress.first;
-
-        // assert
-        expect(result, isA<AudioActivity>());
-        expect(result.decibels, 50.0);
-        expect(result.time, '01:00:00');
-      },
-    );
-
-    test('rotate() trigger action to rotate the audio resource', () async {
-      // arrange
-      final mockPermissionHandlerPlatform = PermissionHandlerPlatform.instance;
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-
-      when((() => mockPermissionHandlerPlatform
-              .checkPermissionStatus(Permission.microphone)))
-          .thenAnswer((_) async => PermissionStatus.granted);
-
-      when(() => soundRecorder.isStopped).thenReturn(true);
-      when(() => soundRecorder.openRecorder()).thenAnswer((_) async => null);
-      when(() => soundRecorder.stopRecorder())
-          .thenAnswer((_) => Future.value());
-      when(() => audioSyncManager.audioFile(
-            session: any(named: 'session'),
-            sequence: any(named: 'sequence'),
-          )).thenAnswer((_) async => '/tmp/file_name.txt');
-
-      when(() => audioSyncManager.syncAudio()).thenAnswer((_) async => true);
-
-      // act
-      await recordServices.start();
-      await recordServices.rotate();
-
-      // assert
-      verify(() => audioSyncManager.syncAudio()).called(1);
-    });
-
     group('golden', () {
       [
         PermissionStatus.denied,
@@ -567,9 +328,16 @@ void main() {
   });
 }
 
-class MockAudioSyncManager extends Mock implements IAudioSyncManager {}
-
-class MockFlutterSoundRecorder extends Mock implements FlutterSoundRecorder {}
+class PermissionServicesForTest extends AudioPermissionServices {
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
+  @override
+  Stream<AudioActivity> get onProgress => const Stream.empty();
+}
 
 class MockPermissionHandlerPlatform extends Mock
     with

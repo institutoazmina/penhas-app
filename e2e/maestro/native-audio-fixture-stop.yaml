@@ -1,0 +1,13 @@
+appId: ${APP_ID}
+name: Finalize pending native recovery fixture
+---
+- extendedWaitUntil:
+    visible:
+      id: audio-pause
+    timeout: 20000
+- tapOn:
+    id: audio-stop
+- extendedWaitUntil:
+    visible:
+      id: audio-start
+    timeout: 20000

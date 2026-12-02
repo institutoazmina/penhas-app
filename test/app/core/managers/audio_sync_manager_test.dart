@@ -106,27 +106,6 @@ void main() {
     });
   });
 
-  group('audioFile', () {
-    test('builds the {epoch}_{session}_{sequence}.aac filename', () async {
-      final path = await sut.audioFile(session: 'event-1', sequence: '3');
-
-      final name = p.basename(path);
-      final parts = name.split('_');
-      expect(parts, hasLength(3));
-      expect(int.tryParse(parts[0]), isNotNull); // epoch prefix
-      expect(parts[1], 'event-1');
-      expect(parts[2], '3.aac');
-      expect(Directory(p.dirname(path)).existsSync(), isTrue);
-    });
-
-    test('normalizes a suffix without a leading dot', () async {
-      final path =
-          await sut.audioFile(session: 's', sequence: '1', suffix: 'aac');
-
-      expect(p.extension(path), '.aac');
-    });
-  });
-
   group('cache', () {
     AudioEntity audio(String id) => AudioEntity(
           id: id,

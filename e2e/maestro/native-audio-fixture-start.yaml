@@ -1,0 +1,9 @@
+appId: ${APP_ID}
+name: Start native recovery fixture on authenticated Help Center
+---
+- tapOn:
+    id: audio-start
+- extendedWaitUntil:
+    visible:
+      id: audio-pause
+    timeout: 20000

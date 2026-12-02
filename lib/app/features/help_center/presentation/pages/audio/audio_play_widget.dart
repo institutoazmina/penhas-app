@@ -97,6 +97,13 @@ class AudioPlayWidget extends StatelessWidget {
               ),
             ),
           ),
+          if (audioPlay.uploadStatus == TileUploadStatus.actionRequired ||
+              audioPlay.uploadStatus == TileUploadStatus.waitingRetry)
+            IconButton(
+              tooltip: 'Tentar envio novamente',
+              icon: const Icon(Icons.refresh),
+              onPressed: () => audioPlay.onActionSheet(audioPlay.audio),
+            ),
           if (audioPlay.uploadStatus == null)
             Expanded(
               child: SizedBox(
@@ -124,6 +131,10 @@ class AudioPlayWidget extends StatelessWidget {
         );
       case TileUploadStatus.waitingNetwork:
         return const Icon(Icons.cloud_off, size: 28, color: Colors.grey);
+      case TileUploadStatus.actionRequired:
+        return const Icon(Icons.error_outline, size: 28, color: Colors.orange);
+      case TileUploadStatus.waitingRetry:
+        return const Icon(Icons.schedule, size: 28, color: Colors.grey);
       default:
         return const SizedBox.shrink();
     }

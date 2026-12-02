@@ -1,0 +1,6 @@
+{
+  "payload": "{\"owner\":\"account-a\",\"previous_sha256\":\"\",\"schema\":1,\"sequence\":1,\"session_id\":\"session-a\",\"type\":\"segment\"}",
+  "sha256": "2ea06f98669c8656bc652d0eff89a47e89995c246c03fe7975bb3bb16d205743",
+  "public_key": "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
+  "signature": "3045022100f0dc21db8fa5e7f57b6863872c21423dcbc8b71b15dc4c64c8e3df6e0d50b11c0220735768db0d2b64921f1b22810e65a4661da8820bcea4c2c8a2ef23a2322b91cf"
+}

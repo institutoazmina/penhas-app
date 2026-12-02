@@ -1,0 +1,14 @@
+appId: dev.penhas.alphacode.com.br
+name: Sign in iOS disposable native audio account
+---
+- tapOn: "E-mail"
+- inputText: ${TEST_EMAIL}
+- tapOn: "Senha"
+- inputText: ${TEST_PASSWORD}
+- hideKeyboard
+- tapOn:
+    text: "Entrar"
+    optional: true
+- extendedWaitUntil:
+    visible: "Socorro"
+    timeout: 20000
