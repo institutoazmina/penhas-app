@@ -14,37 +14,41 @@ class HelpCenterActionRecord extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onPressed,
-      child: Container(
-        width: 95,
-        height: 95,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8.0),
-          border: Border.all(width: 2, color: DesignSystemColors.pinky),
-        ),
-        child: Column(
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: SizedBox(
-                height: 41,
-                width: 49,
-                child: SvgPicture.asset(
-                  'assets/images/svg/help_center/help_center_record.svg',
+    return Semantics(
+      identifier: 'audio-start',
+      button: true,
+      child: GestureDetector(
+        onTap: onPressed,
+        child: Container(
+          width: 95,
+          height: 95,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8.0),
+            border: Border.all(width: 2, color: DesignSystemColors.pinky),
+          ),
+          child: Column(
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: SizedBox(
+                  height: 41,
+                  width: 49,
+                  child: SvgPicture.asset(
+                    'assets/images/svg/help_center/help_center_record.svg',
+                  ),
                 ),
               ),
-            ),
-            const Padding(
-              padding: EdgeInsets.only(top: 6.0, bottom: 6.0),
-              child: Text(
-                'Gravar áudio',
-                style: kTextStyleHelpCenterActionRecord,
-                maxLines: 2,
-                textAlign: TextAlign.center,
-              ),
-            )
-          ],
+              const Padding(
+                padding: EdgeInsets.only(top: 6.0, bottom: 6.0),
+                child: Text(
+                  'Gravar áudio',
+                  style: kTextStyleHelpCenterActionRecord,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                ),
+              )
+            ],
+          ),
         ),
       ),
     );

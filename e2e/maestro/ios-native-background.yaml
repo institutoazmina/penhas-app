@@ -1,0 +1,4 @@
+appId: dev.penhas.alphacode.com.br
+name: Background iOS app without force-quitting
+---
+- pressKey: Home

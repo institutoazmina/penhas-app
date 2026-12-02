@@ -223,3 +223,4 @@ lib/firebase_options.dart
 
 # FVM Version Cache
 .fvm/
+.slim/deepwork/

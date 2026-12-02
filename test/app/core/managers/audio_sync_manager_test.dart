@@ -56,9 +56,7 @@ void main() {
   late MockDatabase database;
   late AudioSyncManager sut;
 
-  // The SUT is built ONCE: its constructor subscribes to the
-  // FileDownloader() singleton's (single-subscription) updates stream, so a
-  // second instance would throw "Stream has already been listened to".
+  // Share the manager while its process-wide downloader listener stays active.
   setUpAll(() {
     registerFallbackValue(AudioEntityFake());
     registerFallbackValue(FileFake());
@@ -143,47 +141,44 @@ void main() {
     });
   });
 
-  group('audioFile', () {
-    const session = '550e8400-e29b-41d4-a716-446655440000';
-
-    test('builds a recovery-compatible filename', () async {
-      final path = await sut.audioFile(session: session, sequence: '3');
-
-      final name = p.basename(path);
-      final parts = name.split('_');
-      expect(parts, hasLength(3));
-      expect(int.tryParse(parts[0]), isNotNull); // epoch prefix
-      expect(parts[1], session);
-      expect(parts[2], '3.aac');
-      expect(Directory(p.dirname(path)).existsSync(), isTrue);
+  test('pending uploads combine native retries with recognized legacy tasks',
+      () async {
+    const channel = MethodChannel('penhas/evidence');
+    final messenger = TestWidgetsFlutterBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'list') return null;
+      return [
+        {
+          'id': 'native-retry',
+          'status': 'pending',
+          'syncStatus': 'waiting_retry'
+        },
+        {'id': 'native-done', 'status': 'uploaded'},
+      ];
     });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final filename =
+        '${DateTime.now().millisecondsSinceEpoch}_550e8400-e29b-41d4-a716-446655440000_1.aac';
+    final legacy = UploadTask(
+      taskId: filename,
+      filename: filename,
+      url: 'https://example.test/me/audios',
+      group: AudioSyncManager.audioUploadGroup,
+    );
+    final unrelated = UploadTask(
+      taskId: 'unrelated',
+      filename: filename,
+      url: 'https://example.test/other',
+    );
+    when(() => database.allRecords()).thenAnswer((_) async => [
+          TaskRecord(legacy, TaskStatus.running, 0, -1),
+          TaskRecord(unrelated, TaskStatus.running, 0, -1),
+        ]);
 
-    test('normalizes a suffix without a leading dot', () async {
-      final path = await sut.audioFile(
-        session: session.toUpperCase(),
-        sequence: '001',
-        suffix: 'AAC',
-      );
+    final pending = await sut.pendingUploads();
 
-      expect(p.extension(path), '.aac');
-      expect(p.basename(path).contains('_${session}_1.aac'), isTrue);
-    });
-
-    test('rejects sessions and sequences outside the recovery contract',
-        () async {
-      expect(
-        sut.audioFile(session: 'not-a-uuid', sequence: '1'),
-        throwsA(isA<ArgumentError>()),
-      );
-      expect(
-        sut.audioFile(session: session, sequence: '1001'),
-        throwsA(isA<ArgumentError>()),
-      );
-      expect(
-        sut.audioFile(session: session, sequence: '1', suffix: '.mp4'),
-        throwsA(isA<ArgumentError>()),
-      );
-    });
+    expect(pending.map((item) => item['taskId']), ['native-retry', filename]);
+    expect(pending.first['status'], 'waiting_retry');
   });
 
   group('cache', () {

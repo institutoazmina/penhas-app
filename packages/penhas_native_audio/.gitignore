@@ -1,0 +1,7 @@
+.build/
+.dart_tool/
+pubspec.lock
+.gradle/
+build/
+native_tests/kotlin/build/
+native_tests/kotlin/.gradle/

@@ -1,0 +1,10 @@
+plugins { id 'org.jetbrains.kotlin.jvm' version '2.1.0' }
+repositories { mavenCentral() }
+dependencyLocking { lockAllConfigurations() }
+dependencies {
+    implementation 'org.json:json:20240303'
+    testImplementation 'junit:junit:4.13.2'
+}
+kotlin { jvmToolchain(21) }
+sourceSets.main.kotlin.srcDirs = ['../../android/src/main/kotlin/br/com/penhas/evidence/core']
+test { testLogging { events 'passed', 'failed' } }

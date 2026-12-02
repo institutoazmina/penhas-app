@@ -1,0 +1,20 @@
+name: penhas_native_audio
+description: App-owned native recording, evidence retention, and background upload POC.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: br.com.penhas.evidence
+        pluginClass: PenhasNativeAudioPlugin
+      ios:
+        pluginClass: PenhasNativeAudioPlugin

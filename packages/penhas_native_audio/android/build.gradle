@@ -1,0 +1,31 @@
+group 'br.com.penhas.evidence'
+version '0.1.0'
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.9.1'
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0'
+    }
+}
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+repositories { google(); mavenCentral() }
+dependencyLocking { lockAllConfigurations() }
+android {
+    namespace 'br.com.penhas.evidence'
+    compileSdk 36
+    defaultConfig { minSdk 24 }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    testOptions { unitTests.includeAndroidResources = true }
+}
+dependencies {
+    implementation 'androidx.work:work-runtime-ktx:2.10.1'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+    testImplementation 'androidx.work:work-testing:2.10.1'
+    testImplementation 'androidx.test:core:1.6.1'
+}

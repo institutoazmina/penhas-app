@@ -257,6 +257,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.2"
+  cross_file:
+    dependency: transitive
+    description:
+      name: cross_file
+      sha256: "7caf6a750a0c04effbb52a676dce9a4a592e10ad35c34d6d2d0e4811160d5670"
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.3.4+2"
   crypt:
     dependency: "direct main"
     description:
@@ -627,30 +635,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.1.2"
-  flutter_sound:
-    dependency: "direct main"
-    description:
-      name: flutter_sound
-      sha256: "6dbb8f9a8625c877d517d463c962f1669ec02c301de1f3982014901bbc285068"
-      url: "https://pub.dev"
-    source: hosted
-    version: "9.27.0"
-  flutter_sound_platform_interface:
-    dependency: transitive
-    description:
-      name: flutter_sound_platform_interface
-      sha256: ff199ac5d096ecb54e648a9fad23d026c9b0f2bc8f630e502b9b383a77f0b325
-      url: "https://pub.dev"
-    source: hosted
-    version: "9.27.0"
-  flutter_sound_web:
-    dependency: transitive
-    description:
-      name: flutter_sound_web
-      sha256: "3c73939311af01f37d1079a45c5de440814cfd58f846a9f5473b3628e8c52a93"
-      url: "https://pub.dev"
-    source: hosted
-    version: "9.27.0"
   flutter_svg:
     dependency: "direct main"
     description:
@@ -966,7 +950,7 @@ packages:
     source: hosted
     version: "6.8.0"
   just_audio:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: just_audio
       sha256: f978d5b4ccea08f267dae0232ec5405c1b05d3f3cd63f82097ea46c015d5c09e
@@ -1269,6 +1253,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.3.0"
+  penhas_native_audio:
+    dependency: "direct main"
+    description:
+      path: "packages/penhas_native_audio"
+      relative: true
+    source: path
+    version: "0.1.0"
   permission_handler:
     dependency: "direct main"
     description:
@@ -1405,6 +1396,22 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.1"
+  share_plus:
+    dependency: "direct main"
+    description:
+      name: share_plus
+      sha256: fce43200aa03ea87b91ce4c3ac79f0cecd52e2a7a56c7a4185023c271fbfa6da
+      url: "https://pub.dev"
+    source: hosted
+    version: "10.1.4"
+  share_plus_platform_interface:
+    dependency: transitive
+    description:
+      name: share_plus_platform_interface
+      sha256: cc012a23fc2d479854e6c80150696c4a5f5bb62cb89af4de1c505cf78d0a5d0b
+      url: "https://pub.dev"
+    source: hosted
+    version: "5.0.2"
   shared_preferences:
     dependency: "direct main"
     description:

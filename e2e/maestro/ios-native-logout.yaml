@@ -1,0 +1,15 @@
+appId: dev.penhas.alphacode.com.br
+name: Logout ordinary iOS app
+---
+- runFlow:
+    when:
+      notVisible: "Informações pessoais"
+    commands:
+      - tapOn:
+          point: "7%,10%"
+- scrollUntilVisible:
+    element:
+      text: "Sair"
+    direction: DOWN
+- tapOn: "Sair"
+- assertVisible: "Entrar"
