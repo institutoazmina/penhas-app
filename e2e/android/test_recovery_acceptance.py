@@ -14,6 +14,16 @@ import recovery_acceptance as recovery
 
 
 class RecoveryAcceptanceTests(unittest.TestCase):
+    def test_signal_kill_rejects_non_ascii_pid(self):
+        args = recovery.parse_args(["--serial", "test", "--output", "test",
+                                    "--mode", "process-death", "--kill-method", "signal"])
+        for pid in ("١٢٣", "-1", "123;id"):
+            device = Mock()
+            device.shell.side_effect = ["boot", "", pid]
+            with self.subTest(pid=pid), self.assertRaisesRegex(AcceptanceError, "Invalid process ID"):
+                recovery.interrupt(device, args, {})
+            self.assertEqual(device.shell.call_count, 3)
+
     def test_validation_is_not_disabled_by_python_optimization(self):
         result = subprocess.run(
             [sys.executable, "-O", "-c",

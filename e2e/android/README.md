@@ -86,6 +86,35 @@ resolve caller-selected hosts or follow redirects, and rejects ambiguous request
 framing and bodies over 64 MiB. Request logging is intentionally disabled because
 even URLs can contain credentials. Importing the module never starts a listener.
 
+The gate is an **allowlisted fixture API**, not a general backend proxy:
+
+| Method | Allowed route | Allowed query |
+| --- | --- | --- |
+| POST | `/login` | Optional `app_version`, at most 200 ASCII device/version characters |
+| GET | `/me` (profile/config), `/me/guardioes`, `/me/audios`, `/me/unread-notif-count`, `/me/preferences`, `/filter-tags`, `/filter-skills` | None |
+| GET | `/timeline` (initial mainboard load) | Optional `rows`, 1–100 |
+| GET | `/me/audio-capture/v1/identity` | None |
+| POST | `/me/audio-capture/v1/keys` | None |
+| POST | `/me/audio-capture/v1/sessions/{uuid}/records`, same path plus `/upload` | Optional fixture `retry`, 0–999 |
+| GET | `/me/audio-capture/v1/sessions/{uuid}/records` | Optional `after`, at most 9 ASCII digits |
+| GET, POST | `/me/audio-capture/v1/sessions/{uuid}/events` | None |
+| POST | `/me/audio-capture/v1/sessions/{uuid}/export` | None |
+| POST | `/release` (local control, never proxied; requires `--hold`) | None |
+
+These routes match `AuthenticationRepository`, `AppStateRepository`, mainboard/
+help-center read repositories, native identity preparation, `SignedDelivery`,
+`AuditUpload` and evidence export, checked against the backend's `audio/api.py`.
+Firebase remote configuration does not use this proxy. The fixture assumes an
+already provisioned active account; signup, profile mutation, maintenance/admin
+APIs and general feed browsing/pagination are deliberately outside its scope.
+
+Upstream paths are rebuilt from known route constants and a parsed canonical
+UUID, not copied from the incoming request. All percent escapes in paths and
+literal dot segments are rejected, including double-encoded traversal. Query
+keys are route-specific, duplicates/unknowns are rejected, and values are bounded
+and re-encoded before forwarding. New fixture routes require an explicit
+allowlist entry and regression coverage; do not add a catch-all fallback.
+
 ## Assertions and limits
 
 - Require a pending signed chain, retained original and one live scheduled job

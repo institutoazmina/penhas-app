@@ -9,10 +9,38 @@ No headers, tokens, or bodies are logged.
 """
 import argparse
 import http.client
+import re
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
+
+
+# Fixture login/profile setup and read-only mainboard/help-center dependencies.
+# Configuration is returned by GET /me; there is no wildcard /config proxy.
+STATIC_ROUTES = {
+    ("POST", "/login"): {"app_version": r"[A-Za-z0-9 ._()/+-]{1,200}"},
+    ("GET", "/me"): {},
+    ("GET", "/me/guardioes"): {},
+    ("GET", "/me/audios"): {},
+    ("GET", "/me/unread-notif-count"): {},
+    ("GET", "/me/preferences"): {},
+    ("GET", "/filter-tags"): {},
+    ("GET", "/filter-skills"): {},
+    ("GET", "/timeline"): {"rows": r"(?:[1-9]\d?|100)"},
+    ("GET", "/me/audio-capture/v1/identity"): {},
+    ("POST", "/me/audio-capture/v1/keys"): {},
+    ("POST", "/release"): {},
+}
+SESSION_ROUTES = {
+    ("POST", "records"): {"retry": r"\d{1,3}"},
+    ("POST", "records/upload"): {"retry": r"\d{1,3}"},
+    ("GET", "records"): {"after": r"\d{1,9}"},
+    ("POST", "events"): {},
+    ("GET", "events"): {},
+    ("POST", "export"): {},
+}
 
 
 def origin_target(target):
@@ -20,12 +48,50 @@ def origin_target(target):
     decoded = unquote(target)
     if (not decoded.startswith("/") or decoded.startswith("//")
             or "\\" in decoded or "#" in decoded
-            or any(ord(char) <= 32 or ord(char) == 127 for char in decoded)):
+            or any(ord(char) < 32 or ord(char) == 127 for char in decoded)
+            or any(ord(char) <= 32 for char in target)):
         raise ValueError("Invalid request target")
     parts = urlsplit(target)
     if parts.scheme or parts.netloc:
         raise ValueError("Only origin-form request targets are allowed")
     return target
+
+
+def fixture_query(query, allowed):
+    pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True, max_num_fields=4)
+    result = {}
+    for key, value in pairs:
+        if (key not in allowed or key in result
+                or not re.fullmatch(allowed[key], value, flags=re.ASCII)
+                or ".." in value):
+            raise ValueError("Query not allowed for fixture route")
+        result[key] = value
+    return "?" + urlencode(result) if result else ""
+
+
+def fixture_target(method, target):
+    """Rebuild a bounded fixture endpoint, never forward caller-selected API paths."""
+    if len(target) > 1024:
+        raise ValueError("Request target too long")
+    parts = urlsplit(origin_target(target))
+    # No fixture path requires escapes. Reject even double-encoded traversal
+    # instead of relying on how many times the backend decodes a request.
+    if "%" in parts.path or any(part in (".", "..") for part in parts.path.split("/")):
+        raise ValueError("Encoded paths and dot segments are not allowed")
+    for (verb, path), query in STATIC_ROUTES.items():
+        if method == verb and parts.path == path:
+            return path + fixture_query(parts.query, query)
+    match = re.fullmatch(
+        r"/me/audio-capture/v1/sessions/([0-9a-fA-F-]{36})/(records/upload|records|events|export)",
+        parts.path)
+    if not match:
+        raise ValueError("Route not allowed for fixture")
+    session = str(uuid.UUID(match[1]))
+    for (verb, suffix), query in SESSION_ROUTES.items():
+        if method == verb and match[2] == suffix:
+            return ("/me/audio-capture/v1/sessions/" + session + "/" + suffix
+                    + fixture_query(parts.query, query))
+    raise ValueError("Method not allowed for fixture route")
 
 
 class GateServer(ThreadingHTTPServer):
@@ -45,12 +111,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def forward(self):
         try:
-            target = origin_target(self.path)
+            target = fixture_target(self.command, self.path)
             size = self.body_size()
         except ValueError:
             self.send_error(400, "Invalid request")
             return
-        if self.server.hold and self.command == "POST" and target == "/release":
+        if target == "/release":
+            if not self.server.hold:
+                self.send_error(404, "Hold mode is disabled")
+                return
             self.server.released.set()
             self.send_response(204)
             self.end_headers()

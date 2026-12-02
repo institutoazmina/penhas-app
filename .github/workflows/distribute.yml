@@ -40,7 +40,8 @@ jobs:
     permissions:
       contents: read
     if: inputs.platform != 'ios'
-    runs-on: ubuntu-latest
+    # Keep the image compatible with the Ruby pinned in .ruby-version.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     # GitHub environments keep their historical names; secrets are write-only,
     # so renaming them would mean re-uploading every credential.

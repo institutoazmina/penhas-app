@@ -305,3 +305,12 @@ A revisão independente encontrou uma exceção de limpeza no `finally` do
 worker que substituía o resultado de retry. Uma regressão reproduziu a falha;
 o worker agora libera sua reserva e devolve retry mesmo quando a remoção
 continua falhando, preservando evidências e permitindo envio posterior.
+
+Na reanálise do commit `27cdcc9c`, o Sonar reportou 7 apontamentos restantes.
+O novo S7044 do proxy foi tratado com lista explícita de métodos, rotas e
+parâmetros; o destino é reconstruído usando constantes e UUID canônico,
+com rejeição de caminhos codificados e travessia. **18 testes Python passaram**.
+O runner Linux dos jobs que usam Ruby foi fixado em `ubuntu-24.04`: o Ruby
+3.3.0 do projeto não tem binário pré-compilado para `ubuntu-26.04`.
+O alerta Keychain continua dependendo de classificação no Sonar, conforme
+revisão humana combinada; sua proteção não foi enfraquecida.

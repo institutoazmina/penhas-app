@@ -201,7 +201,7 @@ def interrupt(device, args, report):
         require(pid, "App must be running before process-death test")
         if args.kill_method == "signal":
             for process in pid.split():
-                require(re.fullmatch(r"[0-9]+", process), "Invalid process ID")
+                require(re.fullmatch(r"\d+", process, flags=re.ASCII), "Invalid process ID")
                 device.shell("run-as", args.package, "kill", "-9", process)
         else:
             device.shell("am", "kill", args.package)
