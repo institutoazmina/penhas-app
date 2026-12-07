@@ -20,6 +20,7 @@ jobs:
     outputs:
       changed_files: ${{ steps.added-and-modified-files.outputs.all }}
       changed_dart_files: ${{ steps.added-and-modified-files.outputs.dart }}
+      native_audio: ${{ steps.native-audio-files.outputs.any_changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,6 +35,14 @@ jobs:
           files_ignore: |
             **/*.g.dart
             **/*.freezed.dart
+
+      - id: native-audio-files
+        name: Check native audio module changes
+        uses: tj-actions/changed-files@48d8f15b2aaa3d255ca5af3eba4870f807ce6b3c # v45
+        with:
+          files: |
+            packages/penhas_native_audio/**
+            .github/workflows/code-quality.yml
 
       - id: added-and-modified-files
         name: Get all added and modified files
@@ -128,6 +137,99 @@ jobs:
 
       - name: Codecov
         uses: codecov/codecov-action@v4
+
+  native-audio-kotlin:
+    needs: check-changes
+    if: needs.check-changes.outputs.native_audio == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+    name: Run native audio tests (Kotlin)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Retrieve Flutter version from FVM config
+        uses: kuhnroyal/flutter-fvm-config-action@6ffa30473b346f7d7c63cf9e03e6a886f940a72b # v1
+
+      - name: Setup Flutter SDK
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: ${{ env.FLUTTER_CHANNEL }}
+
+      # EvidenceStore, CaptureSession, SignedDelivery and the retry state run on
+      # the JVM without the Android SDK.
+      - name: Run evidence core tests
+        working-directory: packages/penhas_native_audio/native_tests/kotlin
+        run: gradle test
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      # The scheduler tests need the plugin's Android module, so the app's
+      # Gradle build has to configure. Values are placeholders: no signing,
+      # Firebase or Maps call happens in a unit test.
+      - name: Stub Android build inputs
+        run: |
+          flutter_sdk=$(dirname "$(dirname "$(command -v flutter)")")
+          android_sdk=${ANDROID_SDK_ROOT:-$ANDROID_HOME}
+          test -d "$flutter_sdk/packages/flutter_tools/gradle"
+          test -d "$android_sdk"
+          tee android/local.properties <<EOF
+          sdk.dir=$android_sdk
+          flutter.sdk=$flutter_sdk
+          flutter.versionCode=1
+          flutter.versionName=0.0.0
+          EOF
+          echo 'GEO_API_KEY=ci-placeholder' > android/secrets.properties
+
+      - name: Run upload scheduler tests
+        working-directory: android
+        run: gradle :penhas_native_audio:testDebugUnitTest
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-audio-kotlin-reports
+          path: |
+            packages/penhas_native_audio/native_tests/kotlin/build/reports/tests
+            build/penhas_native_audio/reports/tests
+          if-no-files-found: ignore
+
+  native-audio-swift:
+    needs: check-changes
+    if: needs.check-changes.outputs.native_audio == 'true'
+    permissions:
+      contents: read
+      pull-requests: read
+    name: Run native audio tests (Swift)
+    # Same label the distribution workflow uses; macos-latest sat queued.
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Package.swift exposes ios/Classes/Core plus native_tests/swift, so the
+      # evidence core is tested without building the whole iOS app.
+      - name: Run evidence core tests
+        working-directory: packages/penhas_native_audio
+        run: swift test
 
   generated-files:
     permissions:
