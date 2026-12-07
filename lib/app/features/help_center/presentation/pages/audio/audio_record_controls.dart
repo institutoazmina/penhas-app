@@ -28,6 +28,7 @@ class AudioRecordControls extends StatelessWidget {
       children: [
         if (activity?.recoveryWarnings.isNotEmpty ?? false)
           Semantics(
+            container: true,
             identifier: 'audio-recovery-warning',
             child: const Text(
               'Há áudio preservado que precisa de verificação. O envio dos trechos incertos está bloqueado.',
@@ -35,7 +36,16 @@ class AudioRecordControls extends StatelessWidget {
           ),
         if ((paused && onResume != null) || (canPause && onPause != null))
           Semantics(
+            // One node carrying identifier, label and the tap: without the
+            // container the identifier merges with the next siblings and the
+            // flows end up tapping the gap section instead of this button.
+            container: true,
             identifier: paused ? 'audio-resume' : 'audio-pause',
+            label: paused ? 'Retomar gravação' : 'Pausar gravação',
+            button: true,
+            enabled: !busy,
+            onTap: busy ? null : (paused ? onResume : onPause),
+            excludeSemantics: true,
             child: OutlinedButton.icon(
               onPressed: busy ? null : (paused ? onResume : onPause),
               icon: Icon(paused ? Icons.mic : Icons.pause),
@@ -52,6 +62,7 @@ class AudioRecordControls extends StatelessWidget {
           ),
           for (var index = 0; index < gaps.length; index++)
             Semantics(
+              container: true,
               identifier: 'audio-gap-${index + 1}',
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),

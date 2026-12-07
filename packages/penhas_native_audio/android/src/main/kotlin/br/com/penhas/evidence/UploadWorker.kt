@@ -139,11 +139,21 @@ open class UploadWorker @JvmOverloads constructor(
         internal fun reconcile(context: Context, reset: Boolean, store: EvidenceStore, config: JSONObject?) {
             cleanupOrphanStaging(context)
             if (config == null) return
-            store.sessions(config.getString("owner"))
+            val owner = config.getString("owner")
+            store.sessions(owner)
                 .forEach {
-                    if (reset) store.delivery(config.getString("owner"), it.id)?.retryState?.reset()
+                    if (reset) store.delivery(owner, it.id)?.retryState?.reset()
                     enqueue(context, "signed:${it.id}")
                 }
+            // iOS schedules the audit lane in its uploader loop; Android has no
+            // equivalent, so pending interruption receipts are enqueued here.
+            enqueuePendingAudit(context, store, owner)
+        }
+
+        /** Durable interruption receipts; separate lane from the signed chain. */
+        internal fun enqueuePendingAudit(context: Context, store: EvidenceStore, owner: String) {
+            runCatching { store.pendingAudit(owner) }.getOrDefault(emptyList())
+                .forEach { enqueue(context, "audit:${it.event.id}") }
         }
     }
 }
