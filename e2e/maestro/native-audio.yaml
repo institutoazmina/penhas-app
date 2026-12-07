@@ -48,8 +48,9 @@ name: Native recording survives background and stops
     element:
       id: "audio-gap-1"
     direction: DOWN
-- assertVisible: "Lacuna 1 — limites estimados"
-- assertVisible: "Fim declarado: .*"
+# One accessibility node holds the whole gap block, so match inside it.
+- assertVisible: "(?s).*Lacuna 1 — limites estimados.*"
+- assertVisible: "(?s).*Fim declarado: .*"
 - scrollUntilVisible:
     element:
       id: "audio-stop"

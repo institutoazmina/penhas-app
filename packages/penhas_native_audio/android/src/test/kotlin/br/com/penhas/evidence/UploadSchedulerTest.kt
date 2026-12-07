@@ -204,4 +204,28 @@ class UploadSchedulerTest {
         assertEquals(16044, store.read(original).size)
         assertEquals("pending", store.evidence(original).status)
     }
+
+    @Test fun reconcileSchedulesPendingAuditReceiptsAlongsideTheSignedLane() {
+        // The capture in setup() paused, so a durable interruption receipt is pending.
+        val pending = store.pendingAudit("owner")
+        assertTrue("setup must leave audit receipts pending", pending.isNotEmpty())
+
+        UploadWorker.reconcile(context, false, store, configuration())
+
+        pending.forEach { upload ->
+            val unique = "penhas-evidence-audit:${upload.event.id}"
+            val infos = manager.getWorkInfosForUniqueWork(unique).get(10, TimeUnit.SECONDS)
+            assertTrue("audit lane not scheduled for ${upload.event.type}", infos.isNotEmpty())
+        }
+        assertTrue(manager.getWorkInfosForUniqueWork(name).get(10, TimeUnit.SECONDS).isNotEmpty())
+    }
+
+    @Test fun reconcileWithoutCredentialsSchedulesNothing() {
+        UploadWorker.reconcile(context, false, store, null)
+
+        store.pendingAudit("owner").forEach {
+            val unique = "penhas-evidence-audit:${it.event.id}"
+            assertTrue(manager.getWorkInfosForUniqueWork(unique).get(10, TimeUnit.SECONDS).isEmpty())
+        }
+    }
 }
