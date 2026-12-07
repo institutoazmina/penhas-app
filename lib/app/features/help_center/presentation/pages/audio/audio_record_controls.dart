@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../../core/managers/audio_record_services.dart';
+import '../../../../../shared/utils/date_time_format.dart';
 
 class AudioRecordControls extends StatelessWidget {
   const AudioRecordControls({
@@ -62,10 +63,11 @@ class AudioRecordControls extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleSmall,
                     ),
                     const SizedBox(height: 4),
-                    Text('Início declarado: ${gaps[index].start}'),
+                    Text(
+                        'Início declarado: ${formatDeclaredInstant(gaps[index].start)}'),
                     Text(gaps[index].end == null
                         ? 'Ainda sem áudio retomado'
-                        : 'Fim declarado: ${gaps[index].end}'),
+                        : 'Fim declarado: ${formatDeclaredInstant(gaps[index].end!)}'),
                     const Divider(),
                   ],
                 ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:penhas/app/features/help_center/presentation/audios/recovery_history_page.dart';
+import 'package:penhas/app/shared/utils/date_time_format.dart';
 
 void main() {
   testWidgets(
@@ -43,7 +44,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Áudio preservado para verificação'), findsNWidgets(2));
     expect(find.text('Diagnóstico local do aparelho'), findsOneWidget);
-    expect(find.textContaining('2025-12-01'), findsOneWidget);
+    final older = formatDeclaredInstant('2025-12-01T00:00:00Z');
+    expect(find.textContaining(older), findsOneWidget);
+    expect(find.textContaining('2025-12-01T00:00:00Z'), findsNothing);
     expect(find.text('audio_unrecoverable'), findsNothing);
   });
 

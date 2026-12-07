@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:penhas/app/core/managers/audio_record_services.dart';
 import 'package:penhas/app/features/help_center/presentation/pages/audio/audio_record_controls.dart';
+import 'package:penhas/app/shared/utils/date_time_format.dart';
 
 void main() {
   testWidgets('shows recovery uncertainty without recording identifiers',
@@ -49,8 +50,16 @@ void main() {
     await tester.tap(find.text('Retomar gravação'));
     expect(resumes, 1);
     expect(find.text('Lacuna 1 — limites estimados'), findsOneWidget);
-    expect(find.text('Início declarado: 2026-01-01T10:00:00Z'), findsOneWidget);
-    expect(find.text('Fim declarado: 2026-01-01T10:00:03Z'), findsOneWidget);
+    expect(
+        find.text(
+            'Início declarado: ${formatDeclaredInstant('2026-01-01T10:00:00Z')}'),
+        findsOneWidget);
+    expect(
+        find.text(
+            'Fim declarado: ${formatDeclaredInstant('2026-01-01T10:00:03Z')}'),
+        findsOneWidget);
+    // The device time zone is shown, never the stored UTC instant.
+    expect(find.text('Início declarado: 2026-01-01T10:00:00Z'), findsNothing);
     expect(find.text('Ainda sem áudio retomado'), findsOneWidget);
     await show('stopped');
     expect(find.text('Retomar gravação'), findsNothing);

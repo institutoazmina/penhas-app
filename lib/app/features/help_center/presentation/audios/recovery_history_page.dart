@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../../shared/utils/date_time_format.dart';
+
 class RecoveryHistoryPage extends StatefulWidget {
   const RecoveryHistoryPage({super.key, required this.load});
   final Future<Map<String, dynamic>> Function() load;
@@ -51,7 +53,7 @@ class _RecoveryHistoryPageState extends State<RecoveryHistoryPage> {
                             ? 'Áudio criptografado inacessível'
                             : 'Áudio preservado para verificação'),
                     subtitle: Text(
-                      'Observado em: ${warning['observedAt']}\n'
+                      'Observado em: ${formatDeclaredInstant('${warning['observedAt']}')}\n'
                       '${warning['reason'] == 'encrypted_audio_inaccessible' ? 'Não foi possível abrir o áudio criptografado nesta verificação. '
                           'Desbloqueie o aparelho e reabra o aplicativo para tentar novamente. '
                           'O arquivo foi preservado; não apague os dados do aplicativo. '
