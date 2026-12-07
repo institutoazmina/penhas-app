@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:penhas/app/core/managers/audio_record_services.dart';
 import 'package:penhas/app/features/help_center/presentation/pages/audio/audio_record_controls.dart';
 import 'package:penhas/app/features/help_center/presentation/pages/audio/sound_record_widget.dart';
+import 'package:penhas/app/shared/utils/date_time_format.dart';
 
 /// The Maestro flows in `e2e/maestro/` select these identifiers, so each one
 /// must reach the platform semantics tree as its own node. A merged subtree
@@ -103,9 +104,11 @@ void main() {
         tester.getSemantics(find.bySemanticsIdentifier('audio-gap-1')),
         matchesSemantics(
             identifier: 'audio-gap-1',
-            label:
-                'Lacuna 1 — limites estimados\nInício declarado: 2026-01-01T10:00:00Z\n'
-                'Fim declarado: 2026-01-01T10:00:03Z'));
+            // One node holds the whole gap block, with the instants in the
+            // device time zone.
+            label: 'Lacuna 1 — limites estimados\n'
+                'Início declarado: ${formatDeclaredInstant('2026-01-01T10:00:00Z')}\n'
+                'Fim declarado: ${formatDeclaredInstant('2026-01-01T10:00:03Z')}'));
 
     handle.dispose();
   });
